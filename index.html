@@ -1,0 +1,2251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CPU Instruction Cycle Simulator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..700&family=Red+Hat+Mono:wght@400;500;600&display=swap">
+  <style>
+:root {
+  --chrome: #E4E8E6;
+  --chrome-2: #D9DEDB;
+  --panel: #F6F7F5;
+  --sheet: #FCFCFA;
+  --dot: #D3D9D6;
+  --rule: #C3CAC7;
+  --rule-soft: #DCE1DE;
+  --ink: #1C252C;
+  --ink-2: #4D5960;
+  --ink-3: #7F8A8C;
+  --trace: #97A2A4;
+  --block: #FFFFFF;
+  --focus: #1E6E8C;
+  --fetch: #2F64A8;
+  --decode: #A8730C;
+  --execute: #2E7A4B;
+  --signal: #C7372A;
+  --flow: var(--fetch);
+  --flow-tint: rgba(47, 100, 168, .10);
+  --console: #13191C;
+  --console-ink: #CFE8D6;
+  --f-ui: "Archivo", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "Red Hat Mono", ui-monospace, Consolas, "Courier New", monospace;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --chrome: #1A2024;
+  --chrome-2: #232A2F;
+  --panel: #1F262B;
+  --sheet: #192024;
+  --dot: #2B353A;
+  --rule: #354047;
+  --rule-soft: #2B343A;
+  --ink: #DDE4E6;
+  --ink-2: #A6B1B5;
+  --ink-3: #75817F;
+  --trace: #4E5B61;
+  --block: #222A30;
+  --focus: #5CB2D0;
+  --fetch: #6E9EE0;
+  --decode: #E0AE4C;
+  --execute: #63BD84;
+  --signal: #FF6B57;
+  --flow-tint: rgba(110, 158, 224, .14);
+  --console: #0F1416;
+  color-scheme: dark;
+}
+:root[data-phase="decode"] { --flow: var(--decode); --flow-tint: rgba(168, 115, 12, .11); }
+:root[data-phase="execute"] { --flow: var(--execute); --flow-tint: rgba(46, 122, 75, .11); }
+:root[data-theme="dark"][data-phase="decode"] { --flow-tint: rgba(224, 174, 76, .14); }
+:root[data-theme="dark"][data-phase="execute"] { --flow-tint: rgba(99, 189, 132, .14); }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--chrome); color: var(--ink); font: 400 13.5px/1.45 var(--f-ui); font-stretch: 100%; -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+code, kbd { font-family: var(--f-mono); font-size: .95em; }
+kbd { border: 1px solid var(--rule); border-radius: 2px; padding: 0 4px; background: var(--block); }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.app { display: grid; height: 100vh; grid-template-columns: 330px minmax(0, 1fr) 292px; grid-template-rows: auto minmax(0, 1fr) 26px;
+  grid-template-areas: "tool tool tool" "left center right" "status status status"; }
+.toolbar { grid-area: tool; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 0; padding: 6px 10px; background: var(--chrome); border-bottom: 1px solid var(--rule); }
+.pane { min-height: 0; overflow: auto; }
+.pane-left { grid-area: left; border-right: 1px solid var(--rule); background: var(--panel); display: flex; flex-direction: column; }
+.pane-center { grid-area: center; background: var(--chrome); }
+.pane-right { grid-area: right; border-left: 1px solid var(--rule); background: var(--panel); display: flex; flex-direction: column; }
+.statusbar { grid-area: status; display: flex; align-items: center; gap: 0; background: var(--chrome-2); border-top: 1px solid var(--rule); font-size: 12px; color: var(--ink-2); overflow: hidden; white-space: nowrap; }
+.statusbar > span { padding: 0 12px; border-right: 1px solid var(--rule); line-height: 26px; }
+.statusbar b { font: 500 12px var(--f-mono); color: var(--ink); margin-left: 4px; }
+.statusbar .st-end { margin-left: auto; border-right: 0; border-left: 1px solid var(--rule); color: var(--ink-3); }
+.st-state { font-weight: 600; color: var(--ink); min-width: 86px; }
+.st-state.halted { color: var(--signal); }
+.st-state.running { color: var(--execute); }
+
+.brand { display: flex; align-items: center; gap: 8px; padding-right: 14px; margin-right: 4px; border-right: 1px solid var(--rule); }
+.mark { width: 24px; height: 24px; fill: none; stroke: var(--ink); stroke-width: 1.6; }
+.mark rect { fill: var(--block); }
+.mark-wave { stroke: var(--fetch); stroke-width: 1.8; }
+.brand-name { font: 650 14.5px var(--f-ui); font-stretch: 88%; letter-spacing: .01em; white-space: nowrap; }
+.tool-group { display: flex; align-items: center; gap: 4px; padding: 0 10px; border-right: 1px solid var(--rule); }
+.tool-end { margin-left: auto; border-right: 0; padding-right: 0; }
+select { height: 28px; border: 1px solid var(--rule); background: var(--block); border-radius: 2px; padding: 0 6px; max-width: 220px; }
+.tbtn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--rule); background: var(--block); border-radius: 2px;
+  cursor: pointer; white-space: nowrap; font-weight: 500; }
+.tbtn:hover { border-color: var(--ink-3); }
+.tbtn:active { background: var(--chrome-2); }
+.tbtn:disabled { opacity: .45; cursor: not-allowed; }
+.tbtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.tbtn-run { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+.tbtn-run:hover { border-color: var(--ink); opacity: .9; }
+.tbtn-run svg { fill: currentColor; stroke: none; }
+.tbtn-icon { width: 28px; padding: 0; justify-content: center; }
+.i-pause, .i-moon, :root[data-theme="dark"] .i-sun { display: none; }
+:root[data-theme="dark"] .i-moon { display: block; }
+.running .i-pause { display: block; }
+.running .i-play { display: none; }
+.speed { display: flex; align-items: center; gap: 6px; margin-left: 6px; }
+.speed input { width: 96px; accent-color: var(--ink-2); }
+.speed output { font: 500 12px var(--f-mono); color: var(--ink-2); min-width: 54px; }
+.link-btn { border: 0; background: none; padding: 0; color: var(--focus); cursor: pointer; font-size: 12.5px; text-decoration: underline; text-underline-offset: 2px; }
+
+.panel { background: var(--panel); border-bottom: 1px solid var(--rule); padding: 0 12px 12px; }
+.panel-head { display: flex; align-items: center; gap: 10px; margin: 0 -12px 10px; padding: 0 12px; height: 30px; font: 600 13px var(--f-ui); font-stretch: 92%;
+  border-bottom: 1px solid var(--rule-soft); background: var(--chrome); }
+.panel-head .link-btn, .panel-head .check { margin-left: auto; }
+.panel-note { font: 400 12px var(--f-ui); color: var(--ink-3); margin-left: auto; }
+.panel-note.ok { color: var(--execute); }
+.panel-note.bad { color: var(--signal); }
+
+#programPanel { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 320px; }
+.about { margin: 0 0 10px; color: var(--ink-2); font-size: 12.5px; max-width: 60ch; }
+.editor { flex: 1; display: flex; min-height: 220px; border: 1px solid var(--rule); background: var(--sheet); font: 13px/20px var(--f-mono); }
+.editor:focus-within { border-color: var(--focus); }
+.gutter { width: 36px; flex: none; text-align: right; padding: 6px 6px 6px 0; color: var(--ink-3); border-right: 1px solid var(--rule-soft); overflow: hidden; user-select: none; white-space: pre; background: var(--panel); }
+.gutter span { display: block; }
+.gutter .err { color: var(--signal); font-weight: 600; }
+.editor-body { position: relative; flex: 1; min-width: 0; }
+.backdrop, #source { position: absolute; inset: 0; padding: 6px 8px; margin: 0; white-space: pre; overflow: auto; font: inherit; tab-size: 8; }
+.backdrop { color: transparent; pointer-events: none; overflow: hidden; }
+.backdrop span { display: block; min-height: 20px; margin: 0 -8px; padding: 0 8px; }
+.backdrop .now { background: var(--flow-tint); box-shadow: inset 2px 0 0 var(--flow); }
+.backdrop .err { background: rgba(199, 55, 42, .10); }
+#source { background: transparent; border: 0; resize: none; outline: none; color: var(--ink); caret-color: var(--focus); }
+#source::placeholder { color: var(--ink-3); }
+.errors { list-style: none; margin: 8px 0 0; padding: 0; }
+.errors li { font-size: 12.5px; color: var(--signal); padding: 4px 0; border-top: 1px solid var(--rule-soft); cursor: pointer; }
+.errors b { font-family: var(--f-mono); font-weight: 500; margin-right: 6px; }
+
+.io-need { margin: 0 0 10px; font-size: 12.5px; color: var(--ink-2); padding-left: 8px; border-left: 2px solid var(--rule); }
+.io-need.uses { border-left-color: var(--execute); color: var(--ink); }
+.field-label { display: block; font-size: 12px; color: var(--ink-2); margin-bottom: 4px; }
+.input-row { display: flex; gap: 4px; }
+.input-row input { flex: 1; min-width: 0; height: 28px; border: 1px solid var(--rule); background: var(--sheet); border-radius: 2px; padding: 0 8px; font-family: var(--f-mono); }
+.input-row input:focus { outline: none; border-color: var(--focus); }
+.waiting { margin-top: 8px; font-size: 12.5px; padding: 6px 8px; border-left: 2px solid var(--decode); background: rgba(168, 115, 12, .10); }
+.input-wait .input-row input { border-color: var(--decode); box-shadow: 0 0 0 2px rgba(168, 115, 12, .25); }
+.console-head { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 0 4px; font-size: 12px; color: var(--ink-2); }
+.console { margin: 0; height: 110px; overflow: auto; background: var(--console); color: var(--console-ink); padding: 8px 10px; font: 13px/1.45 var(--f-mono); white-space: pre-wrap; word-break: break-word; border: 1px solid var(--rule); }
+
+.stage { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 18px; padding-top: 12px; align-items: start; }
+.phase-track { display: grid; grid-template-rows: repeat(3, 24px); width: 92px; border: 1px solid var(--rule); background: var(--block); }
+.phase { display: flex; align-items: center; padding: 0 8px; font-size: 12.5px; color: var(--ink-3); border-bottom: 1px solid var(--rule-soft); position: relative; }
+.phase:last-child { border-bottom: 0; }
+.phase.on { color: #fff; font-weight: 600; }
+.phase.on[data-phase="fetch"] { background: var(--fetch); }
+.phase.on[data-phase="decode"] { background: var(--decode); }
+.phase.on[data-phase="execute"] { background: var(--execute); }
+:root[data-theme="dark"] .phase.on { color: #10161A; }
+.stage-text { min-width: 0; }
+.rtl { font: 500 22px/1.25 var(--f-mono); color: var(--ink); letter-spacing: -.01em; }
+.explain { margin: 4px 0 0; color: var(--ink-2); max-width: 75ch; }
+.detail { margin: 2px 0 0; font: 13px var(--f-mono); color: var(--flow); min-height: 19px; }
+.quick-start { grid-column: 1 / -1; margin: 6px 0 0; font-size: 12.5px; color: var(--ink-2); }
+
+.schematic { padding-bottom: 0; }
+#datapath { display: block; width: 100%; height: auto; margin: 0 -12px; width: calc(100% + 24px); }
+.sheet { stroke: none; }
+.dot { fill: var(--dot); }
+#datapath { background: var(--sheet); }
+#datapath text { fill: var(--ink); font-family: var(--f-ui); }
+.lbl { font-size: 10.5px; fill: var(--ink-3) !important; font-stretch: 85%; }
+.lbl-bus { text-anchor: middle; font-weight: 600; }
+.lbl-w { font: 10px var(--f-mono) !important; }
+.tick-mark { stroke: var(--ink-3); stroke-width: 1.2; }
+.bus { fill: none; stroke: var(--trace); stroke-width: 7; stroke-linecap: square; }
+.bus.on { stroke: var(--flow); }
+.wire { fill: none; stroke: var(--trace); stroke-width: 2; stroke-linejoin: miter; }
+.wire.wide { stroke-width: 4; }
+.wire.on { stroke: var(--flow); stroke-width: 3; stroke-dasharray: 7 4; animation: flow .45s linear infinite; }
+.wire.wide.on { stroke-width: 5; }
+.wire.on.rev { animation-direction: reverse; }
+@keyframes flow { to { stroke-dashoffset: -11; } }
+.body { fill: var(--block); stroke: var(--ink-2); stroke-width: 1.3; }
+.reg.on > .body, .unit.on > .body { stroke: var(--flow); stroke-width: 2.4; fill: var(--flow-tint); }
+.ref { font: 600 11.5px var(--f-ui) !important; font-stretch: 88% !important; }
+.wd { font: 10px var(--f-mono) !important; fill: var(--ink-3) !important; text-anchor: end; }
+.reg-val { font: 500 19px var(--f-mono) !important; }
+.reg.changed .reg-val { fill: var(--flow) !important; }
+.reg-dec { font: 11.5px var(--f-mono) !important; fill: var(--ink-2) !important; text-anchor: end; }
+#d-IR { font-size: 10.5px !important; }
+#pcinc rect { fill: var(--block); stroke: var(--ink-3); stroke-width: 1; }
+#pcinc text { font: 600 11px var(--f-mono) !important; text-anchor: middle; fill: var(--ink-2) !important; }
+#pcinc .inc-link { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 2 2; }
+#pcinc.on rect { stroke: var(--flow); stroke-width: 2; fill: var(--flow-tint); }
+#pcinc.on text { fill: var(--flow) !important; }
+#pcinc.on .inc-link { stroke: var(--flow); }
+.unit-title { font: 650 13px var(--f-ui) !important; font-stretch: 90% !important; }
+.unit-title.mid { text-anchor: middle; }
+.k { font-size: 11px; fill: var(--ink-3) !important; }
+.v { font: 500 12px var(--f-mono) !important; }
+.v.big { font-size: 16px !important; }
+.v.end { text-anchor: end; }
+.sep { stroke: var(--rule-soft); }
+.pin { font: 10px var(--f-mono) !important; fill: var(--ink-3) !important; text-anchor: middle; }
+.alu-op { font: 500 11.5px var(--f-mono) !important; text-anchor: middle; fill: var(--flow) !important; }
+.clk-in { stroke: var(--ink-3); stroke-width: 1.3; }
+.clk-wave { fill: none; stroke: var(--ink-2); stroke-width: 1.4; }
+#clock.tick .clk-wave { stroke: var(--flow); stroke-width: 2; }
+.led circle { fill: var(--sheet); stroke: var(--ink-3); stroke-width: 1; }
+.led text { font: 9.5px var(--f-mono) !important; fill: var(--ink-3) !important; }
+.led.on circle { fill: var(--signal); stroke: var(--signal); }
+.led.on text { fill: var(--ink) !important; font-weight: 600 !important; }
+.flag-cell rect { fill: var(--sheet); stroke: var(--ink-3); stroke-width: 1; }
+.flag-cell text { font: 600 11px var(--f-mono) !important; text-anchor: middle; }
+.flag-cell .fv { font: 500 10px var(--f-mono) !important; fill: var(--ink-3) !important; }
+.flag-cell.set rect { fill: var(--flow); stroke: var(--flow); }
+.flag-cell.set text { fill: #fff !important; }
+.mem-rw { font: 600 10.5px var(--f-mono) !important; text-anchor: end; fill: var(--signal) !important; }
+.mrow rect { fill: transparent; stroke: none; }
+.mrow text { font: 11.5px var(--f-mono) !important; }
+.mrow .ma { fill: var(--ink-3) !important; }
+.mrow .md { fill: var(--ink-2) !important; }
+.mrow-line { stroke: var(--rule-soft); }
+.mrow.cur rect { fill: var(--flow-tint); stroke: var(--flow); stroke-width: 1.5; }
+.mrow.cur text { fill: var(--ink) !important; font-weight: 600 !important; }
+
+.timing-panel { padding-bottom: 10px; }
+.timing-wrap { overflow-x: auto; }
+#timing { display: block; min-width: 640px; width: 100%; height: 168px; font-family: var(--f-mono); }
+#timing .row-name { font: 11px var(--f-ui); fill: var(--ink-2); font-stretch: 88%; }
+#timing .grid { stroke: var(--rule-soft); stroke-width: 1; }
+#timing .wave { fill: none; stroke: var(--ink-2); stroke-width: 1.4; }
+#timing .sig { fill: none; stroke: var(--signal); stroke-width: 1.6; }
+#timing .sig-low { fill: none; stroke: var(--trace); stroke-width: 1.2; }
+#timing .planned { opacity: .35; }
+#timing .band { stroke: none; }
+#timing .band-fetch { fill: var(--fetch); }
+#timing .band-decode { fill: var(--decode); }
+#timing .band-execute { fill: var(--execute); }
+#timing .band-text { font: 600 10.5px var(--f-ui); fill: #fff; }
+:root[data-theme="dark"] #timing .band-text { fill: #10161A; }
+#timing .bus-box { fill: var(--block); stroke: var(--ink-3); stroke-width: 1; }
+#timing .bus-text { font: 10.5px var(--f-mono); fill: var(--ink); text-anchor: middle; }
+#timing .tlabel { font: 10px var(--f-mono); fill: var(--ink-3); text-anchor: middle; }
+#timing .now-col { fill: var(--flow-tint); stroke: var(--flow); stroke-width: 1; }
+#timing .empty { font: 12px var(--f-ui); fill: var(--ink-3); }
+
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-bottom: 1px solid var(--rule); }
+.split .panel { border-bottom: 0; }
+.split .panel + .panel { border-left: 1px solid var(--rule); }
+.reg-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--rule-soft); border-left: 1px solid var(--rule-soft); }
+.reg-tile { padding: 6px 8px 7px; border-right: 1px solid var(--rule-soft); border-bottom: 1px solid var(--rule-soft); background: var(--block); min-width: 0; }
+.reg-tile.changed { background: var(--flow-tint); box-shadow: inset 2px 0 0 var(--flow); }
+.rt-head { display: flex; align-items: baseline; gap: 6px; }
+.rt-head b { font: 650 13px var(--f-ui); font-stretch: 90%; }
+.rt-head span { font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rt-vals { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.rt-vals .hx { font: 500 16px var(--f-mono); }
+.rt-vals .dc { font: 12px var(--f-mono); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reg-tile .bin { font: 10.5px var(--f-mono); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flags-row { display: flex; gap: 0; margin-top: 8px; border: 1px solid var(--rule-soft); }
+.flag { flex: 1; font-size: 11.5px; padding: 4px 6px; color: var(--ink-2); border-right: 1px solid var(--rule-soft); background: var(--block); white-space: nowrap; }
+.flag:last-child { border-right: 0; }
+.flag b { font: 500 12px var(--f-mono); margin-left: 2px; }
+.flag.set { color: var(--ink); box-shadow: inset 0 -2px 0 var(--flow); }
+.trace-wrap { max-height: 252px; overflow: auto; border: 1px solid var(--rule-soft); background: var(--block); }
+.trace { width: 100%; border-collapse: collapse; font-size: 12px; }
+.trace th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 500; color: var(--ink-3); padding: 4px 8px; border-bottom: 1px solid var(--rule-soft); }
+.trace td { padding: 3px 8px; border-bottom: 1px solid var(--rule-soft); font-family: var(--f-mono); white-space: nowrap; }
+.trace td:nth-child(3) { color: var(--focus); }
+.trace tbody tr:first-child td { background: var(--flow-tint); }
+
+.memory-panel { flex: 1; display: flex; flex-direction: column; min-height: 0; border-bottom: 0; }
+.check { display: flex; align-items: center; gap: 5px; font-weight: 400; font-size: 12px; color: var(--ink-2); }
+.check input { accent-color: var(--ink-2); margin: 0; }
+.hint { margin: 0 0 6px; font-size: 12px; color: var(--ink-3); }
+.mem-legend { display: flex; gap: 10px; margin-bottom: 8px; font-size: 11.5px; color: var(--ink-2); flex-wrap: wrap; }
+.lg::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: -1px; border: 1px solid var(--rule); }
+.lg-pc::before { background: var(--fetch); border-color: var(--fetch); }
+.lg-mar::before { border: 2px solid var(--execute); }
+.lg-sp::before { background: rgba(168, 115, 12, .25); }
+.lg-bp::before { background: var(--signal); border-color: var(--signal); border-radius: 50%; }
+.mem-list { position: relative; flex: 1; min-height: 200px; overflow: auto; border: 1px solid var(--rule-soft); background: var(--block); font: 12px/1 var(--f-mono); }
+.mem-row { display: grid; grid-template-columns: 12px 24px 40px minmax(0, 1fr); gap: 6px; align-items: center; padding: 3px 8px 3px 6px; border-bottom: 1px solid var(--rule-soft); cursor: pointer; }
+.mem-row:hover { background: var(--panel); }
+.mem-row .bp { width: 8px; height: 8px; border-radius: 50%; border: 1px solid transparent; }
+.mem-row:hover .bp { border-color: var(--ink-3); }
+.mem-row.break .bp { background: var(--signal); border-color: var(--signal); }
+.mem-row .addr { color: var(--ink-3); }
+.mem-row .word { color: var(--ink-2); }
+.mem-row .what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mem-row .what i { font-style: normal; color: var(--focus); }
+.mem-row.data .what { color: var(--execute); }
+.mem-row.empty .word, .mem-row.empty .what { color: var(--ink-3); opacity: .6; }
+.mem-row.pc { background: var(--flow-tint); box-shadow: inset 3px 0 0 var(--fetch); }
+.mem-row.mar { outline: 2px solid var(--execute); outline-offset: -2px; }
+.mem-row.sp { background: rgba(168, 115, 12, .14); }
+.mem-row.wrote { animation: wrote 1s ease-out; }
+@keyframes wrote { from { background: rgba(46, 122, 75, .45); } to { background: transparent; } }
+
+dialog { border: 1px solid var(--rule); border-radius: 3px; padding: 0; width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 40px); background: var(--panel); color: var(--ink); box-shadow: 0 18px 50px rgba(0, 0, 0, .28); }
+dialog::backdrop { background: rgba(15, 20, 24, .45); }
+.dialog-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--rule); background: var(--chrome); position: sticky; top: 0; }
+.dialog-head h2 { margin: 0; font: 650 15px var(--f-ui); font-stretch: 90%; }
+.dialog-body { padding: 4px 16px 18px; }
+.dialog-body h3 { font: 650 13.5px var(--f-ui); font-stretch: 90%; margin: 18px 0 6px; color: var(--ink); }
+.format { display: grid; grid-template-columns: 6fr 3fr 8fr; font: 500 12px var(--f-mono); text-align: center; border: 1px solid var(--ink-2); }
+.format span { padding: 7px 4px; white-space: nowrap; border-right: 1px solid var(--ink-2); }
+.format span:last-child { border-right: 0; }
+.f-op { background: rgba(47, 100, 168, .14); }
+.f-mode { background: rgba(168, 115, 12, .16); }
+.f-opd { background: rgba(46, 122, 75, .14); }
+.isa { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.isa th { text-align: left; font-weight: 500; color: var(--ink-3); padding: 4px 6px; border-bottom: 1px solid var(--rule); }
+.isa td { padding: 4px 6px; border-bottom: 1px solid var(--rule-soft); }
+.isa td:first-child { white-space: nowrap; font-family: var(--f-mono); }
+.isa .tag { font-size: 11.5px; color: var(--ink-3); }
+
+.tour { position: fixed; inset: 0; z-index: 100; pointer-events: none; }
+.tour-shade { position: fixed; inset: 0; pointer-events: auto; }
+.tour-shade.solid { background: rgba(15, 20, 24, .55); }
+.tour-spot { position: fixed; z-index: 105; pointer-events: none; outline: 2px solid var(--focus); box-shadow: 0 0 0 9999px rgba(15, 20, 24, .55); }
+.tour-box { position: fixed; z-index: 110; pointer-events: auto; width: min(360px, calc(100vw - 24px)); background: var(--panel); color: var(--ink); border: 1px solid var(--rule); border-radius: 3px; padding: 14px 16px 12px; box-shadow: 0 18px 50px rgba(0, 0, 0, .3); }
+.tour-box h3 { margin: 2px 0 6px; font: 650 16px var(--f-ui); font-stretch: 90%; }
+.tour-box p { margin: 0 0 12px; color: var(--ink-2); line-height: 1.5; }
+.tour-count { font: 12px var(--f-mono); color: var(--ink-3); }
+.tour-actions { display: flex; align-items: center; gap: 6px; }
+.tour-actions .spacer { flex: 1; }
+
+@media (max-width: 1280px) {
+  .app { grid-template-columns: 300px minmax(0, 1fr); grid-template-areas: "tool tool" "left center" "right right" "status status"; grid-template-rows: auto minmax(0, 1fr) 280px 26px; }
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .split .panel + .panel { border-left: 0; border-top: 1px solid var(--rule); }
+}
+@media (max-width: 900px) {
+  html, body { height: auto; }
+  .app { display: flex; flex-direction: column; height: auto; }
+  .pane { overflow: visible; }
+  .pane-left, .pane-right { border: 0; }
+  .memory-panel { flex: none; height: 440px; }
+  .tool-group { border-right: 0; padding: 0 4px; }
+  .brand { border-right: 0; width: 100%; }
+  .tool-end { margin-left: 0; }
+  .statusbar { position: sticky; bottom: 0; }
+  .statusbar .st-end { display: none; }
+  .stage { grid-template-columns: 1fr; }
+  .phase-track { grid-template-rows: none; grid-template-columns: repeat(3, 1fr); width: 100%; }
+  .phase { border-bottom: 0; border-right: 1px solid var(--rule-soft); justify-content: center; height: 26px; }
+  .rtl { font-size: 18px; }
+}
+@media (prefers-reduced-motion: reduce) { .wire.on { animation: none; } .mem-row.wrote { animation: none; } }
+@media (max-width: 900px) {
+  .tool-group { flex-wrap: wrap; }
+  #toolbarProgram, #toolbarRun { width: 100%; }
+  #toolbarProgram select { flex: 1; max-width: none; }
+  .speed { margin-left: 0; }
+  .app { overflow-x: hidden; }
+}
+
+</style>
+</head>
+<body>
+  <div class="app">
+    <header class="toolbar">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="7" width="18" height="18" rx="1.5"/><path d="M11 3v4M16 3v4M21 3v4M11 25v4M16 25v4M21 25v4M3 11h4M3 16h4M3 21h4M25 11h4M25 16h4M25 21h4"/><path class="mark-wave" d="M10.5 19.5h3v-7h5v7h3"/></svg>
+        <span class="brand-name">CPU Cycle Simulator</span>
+      </div>
+
+      <div class="tool-group" id="toolbarProgram">
+        <select id="sampleSelect" aria-label="Program"></select>
+        <button class="tbtn" id="assembleBtn" title="Assemble the editor text and load it into memory (Ctrl+Enter)">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h8l4 4v10H4z M12 3v4h4 M7 11l2 2 4-4"/></svg>Assemble &amp; load</button>
+      </div>
+
+      <div class="tool-group" id="toolbarRun">
+        <button class="tbtn" id="resetBtn" title="Reset (X)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10a5.5 5.5 0 1 0 1.8-4.1M4 3v4h4"/></svg>Reset</button>
+        <button class="tbtn" id="microBtn" title="Run one clock tick (S)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 14h3V6h4v8h4V6h3"/></svg>Tick</button>
+        <button class="tbtn" id="instrBtn" title="Run one whole instruction (N)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5l6 5-6 5zM11 5l6 5-6 5z"/></svg>Instruction</button>
+        <button class="tbtn tbtn-run" id="runBtn" title="Run / pause (R)">
+          <svg class="i-play" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4l10 6-10 6z"/></svg>
+          <svg class="i-pause" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4h3v12H6zM11 4h3v12h-3z"/></svg>
+          <span id="runLabel">Run</span></button>
+        <label class="speed" title="Clock speed">
+          <input type="range" id="speed" min="0" max="7" value="3" aria-label="Clock speed">
+          <output id="speedLabel">4 Hz</output>
+        </label>
+      </div>
+
+      <div class="tool-group tool-end">
+        <button class="tbtn" id="tourBtn">Guide</button>
+        <button class="tbtn" id="helpBtn">Instruction set</button>
+        <button class="tbtn tbtn-icon" id="themeBtn" title="Light or dark" aria-label="Switch light or dark theme">
+          <svg class="i-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.5"/><path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M4.3 15.7l1.4-1.4M14.3 5.7l1.4-1.4"/></svg>
+          <svg class="i-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 12A6.5 6.5 0 0 1 8 3.5a6.5 6.5 0 1 0 8.5 8.5z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <aside class="pane pane-left">
+      <section class="panel" id="programPanel">
+        <h2 class="panel-head">Source <span class="panel-note" id="asmStatus" aria-live="polite"></span></h2>
+        <p class="about" id="sampleAbout"></p>
+        <div class="editor" id="editor">
+          <div class="gutter" id="gutter" aria-hidden="true"></div>
+          <div class="editor-body">
+            <div class="backdrop" id="backdrop" aria-hidden="true"></div>
+            <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Assembly program"></textarea>
+          </div>
+        </div>
+        <ul class="errors" id="errors"></ul>
+      </section>
+
+      <section class="panel" id="ioCard">
+        <h2 class="panel-head">Input and output</h2>
+        <p class="io-need" id="inputNeed"></p>
+        <label class="field-label" for="inputBox">Numbers for IN, separated by commas</label>
+        <div class="input-row">
+          <input id="inputBox" type="text" inputmode="numeric" placeholder="12, 30" autocomplete="off">
+          <button class="tbtn" id="sendBtn">Send</button>
+        </div>
+        <div class="waiting" id="waitingNote" hidden>The CPU stopped at an IN instruction and needs a number. Type it above and press Send.</div>
+        <div class="console-head"><span>Output</span><button class="link-btn" id="clearOutBtn">Clear</button></div>
+        <pre class="console" id="output" aria-live="polite"></pre>
+      </section>
+    </aside>
+
+    <main class="pane pane-center">
+      <section class="panel stage" id="stagePanel">
+        <div class="phase-track" role="list" aria-label="Instruction cycle phase">
+          <span class="phase" data-phase="fetch" role="listitem">Fetch</span>
+          <span class="phase" data-phase="decode" role="listitem">Decode</span>
+          <span class="phase" data-phase="execute" role="listitem">Execute</span>
+        </div>
+        <div class="stage-text">
+          <div class="rtl" id="rtl">Ready</div>
+          <p class="explain" id="explain"></p>
+          <p class="detail" id="detail"></p>
+        </div>
+        <p class="quick-start" id="quickStart">First time here? Press <b>Tick</b> to run one clock tick, or <button class="link-btn" id="tourLink">open the guide</button>.</p>
+      </section>
+
+      <section class="panel schematic" id="schematicPanel">
+        <h2 class="panel-head">Datapath <span class="panel-note">hover a block to see what it does</span></h2>
+        <svg id="datapath" viewBox="0 0 960 500" role="img" aria-label="CPU datapath schematic">
+          <defs>
+            <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" class="dot"/></pattern>
+          </defs>
+          <rect class="sheet" x="0" y="0" width="960" height="500" fill="url(#dots)"/>
+
+          <path class="bus" id="w-BUS" d="M466 34 V472"/>
+          <text class="lbl lbl-bus" x="466" y="24">Internal bus</text>
+          <path class="tick-mark" d="M460 488 l12 -8"/><text class="lbl lbl-w" x="476" y="492">16</text>
+
+          <path class="wire" id="w-PC" d="M410 78 H466"/>
+          <path class="wire" id="w-IR" d="M410 168 H466"/>
+          <path class="wire" id="w-SP" d="M410 258 H466"/>
+          <path class="wire" id="w-IO" d="M410 380 H466"/>
+          <path class="wire" id="w-MAR" d="M524 78 H466"/>
+          <path class="wire" id="w-MDR" d="M524 168 H466"/>
+          <path class="wire" id="w-ACC" d="M524 270 H466"/>
+          <path class="wire" id="w-ALU_B" d="M466 326 H626 V352"/>
+          <path class="wire" id="w-ACC_ALU" d="M560 298 V352"/>
+          <path class="wire" id="w-ALU_ACC" d="M596 432 V452 H678 V270 H644"/>
+          <path class="wire" id="w-ALU_FLAGS" d="M650 392 H704"/>
+          <path class="wire" id="w-IR_CU" d="M290 168 H248"/>
+          <path class="wire wide" id="w-ADDR" d="M644 78 H730"/>
+          <path class="wire wide" id="w-DATA" d="M644 168 H730"/>
+          <path class="tick-mark" d="M681 84 l10 -12"/><text class="lbl lbl-w" x="686" y="98">8</text>
+          <path class="tick-mark" d="M681 174 l10 -12"/><text class="lbl lbl-w" x="684" y="188">16</text>
+          <text class="lbl" x="687" y="66">A[7:0]</text>
+          <text class="lbl" x="687" y="156">D[15:0]</text>
+
+          <g class="unit" id="u-CU">
+            <rect class="body" x="24" y="44" width="224" height="300"/>
+            
+            <text class="unit-title" x="38" y="68">Control unit</text>
+            <text class="k" x="38" y="96">Instruction</text><text class="v big" id="cu-ins" x="38" y="118">–</text>
+            <text class="k" x="38" y="146">Opcode</text><text class="v" id="cu-op" x="110" y="146">–</text>
+            <text class="k" x="38" y="166">Mode</text><text class="v" id="cu-mode" x="110" y="166">–</text>
+            <text class="k" x="38" y="186">Operand</text><text class="v" id="cu-opd" x="110" y="186">–</text>
+            <text class="k" x="38" y="206">State</text><text class="v" id="cu-t" x="110" y="206">–</text>
+            <path class="sep" d="M38 220 H234"/>
+            <text class="k" x="38" y="238">Control signals</text>
+            <g id="leds"></g>
+            <g id="clock"><path class="clk-in" d="M4 334 H24"/><path class="clk-wave" d="M30 338 h6 v-9 h8 v9 h8 v-9 h6"/></g>
+            <text class="k" id="cu-clock" x="70" y="338">CLK</text>
+          </g>
+
+          <g class="reg" id="r-PC"><rect class="body" x="290" y="54" width="120" height="48"/>
+            <text class="ref" x="290" y="47">PC</text><text class="wd" x="410" y="47">8</text>
+            <text class="reg-val" id="v-PC" x="302" y="85">00</text><text class="reg-dec" id="d-PC" x="400" y="85">0</text></g>
+          <g id="pcinc"><rect x="352" y="14" width="36" height="20"/><text x="370" y="28">+1</text><path class="inc-link" d="M370 34 V54"/></g>
+          <g class="reg" id="r-IR"><rect class="body" x="290" y="144" width="120" height="48"/>
+            <text class="ref" x="290" y="137">IR</text><text class="wd" x="410" y="137">16</text>
+            <text class="reg-val" id="v-IR" x="302" y="175">0000</text><text class="reg-dec" id="d-IR" x="400" y="175"></text></g>
+          <g class="reg" id="r-SP"><rect class="body" x="290" y="234" width="120" height="48"/>
+            <text class="ref" x="290" y="227">SP</text><text class="wd" x="410" y="227">8</text>
+            <text class="reg-val" id="v-SP" x="302" y="265">FF</text><text class="reg-dec" id="d-SP" x="400" y="265">255</text></g>
+          <g class="reg" id="r-IO"><rect class="body" x="290" y="330" width="120" height="104"/>
+            <text class="ref" x="290" y="323">I/O port</text>
+            <text class="k" x="302" y="356">Next in</text><text class="v end" id="io-in" x="400" y="356">–</text>
+            <text class="k" x="302" y="382">Last out</text><text class="v end" id="io-out" x="400" y="382">–</text>
+            <text class="k" x="302" y="408">Printed</text><text class="v end" id="io-count" x="400" y="408">0</text></g>
+
+          <g class="reg" id="r-MAR"><rect class="body" x="524" y="54" width="120" height="48"/>
+            <text class="ref" x="524" y="47">MAR</text><text class="wd" x="644" y="47">8</text>
+            <text class="reg-val" id="v-MAR" x="536" y="85">00</text><text class="reg-dec" id="d-MAR" x="634" y="85">0</text></g>
+          <g class="reg" id="r-MDR"><rect class="body" x="524" y="144" width="120" height="48"/>
+            <text class="ref" x="524" y="137">MDR</text><text class="wd" x="644" y="137">16</text>
+            <text class="reg-val" id="v-MDR" x="536" y="175">0000</text><text class="reg-dec" id="d-MDR" x="634" y="175">0</text></g>
+          <g class="reg" id="r-ACC"><rect class="body" x="524" y="246" width="120" height="48"/>
+            <text class="ref" x="524" y="239">ACC</text><text class="wd" x="644" y="239">16</text>
+            <text class="reg-val" id="v-ACC" x="536" y="277">0000</text><text class="reg-dec" id="d-ACC" x="634" y="277">0</text></g>
+
+          <g class="unit alu" id="u-ALU">
+            <path class="body" d="M524 352 H584 L596 368 L608 352 H668 L636 432 H556 Z"/>
+            <text class="pin" x="560" y="366">A</text><text class="pin" x="628" y="366">B</text>
+            <text class="unit-title mid" x="596" y="400">ALU</text>
+            <text class="alu-op" id="alu-op" x="596" y="420"></text>
+          </g>
+
+          <g class="unit" id="u-FLAGS">
+            <rect class="body" x="704" y="364" width="128" height="56"/>
+            <text class="ref" x="704" y="357">Status flags</text>
+            <g id="flagcells"></g>
+          </g>
+
+          <g class="unit mem" id="u-MEM">
+            <rect class="body" x="730" y="44" width="206" height="276"/>
+            <text class="ref" x="730" y="36">RAM 256 × 16</text>
+            <text class="mem-rw" id="mem-rw" x="924" y="36"></text>
+            <g id="memrows"></g>
+          </g>
+        </svg>
+      </section>
+
+      <section class="panel timing-panel" id="timingPanel">
+        <h2 class="panel-head">Timing <span class="panel-note">clock ticks of the current instruction</span></h2>
+        <div class="timing-wrap"><svg id="timing" role="img" aria-label="Timing diagram of the current instruction"></svg></div>
+      </section>
+
+      <div class="split">
+        <section class="panel" id="regPanel">
+          <h2 class="panel-head">Registers</h2>
+          <div class="reg-tiles" id="regTable"></div>
+          <div class="flags-row" id="flagsRow"></div>
+        </section>
+        <section class="panel" id="tracePanel">
+          <h2 class="panel-head">Executed instructions <button class="link-btn" id="clearTraceBtn">Clear</button></h2>
+          <div class="trace-wrap">
+            <table class="trace">
+              <thead><tr><th>#</th><th>Addr</th><th>Instruction</th><th>ACC</th><th>Flags</th><th>Ticks</th></tr></thead>
+              <tbody id="traceBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <aside class="pane pane-right">
+      <section class="panel memory-panel" id="memoryPanel">
+        <h2 class="panel-head">Memory
+          <label class="check"><input type="checkbox" id="followPc" checked> Follow PC</label>
+        </h2>
+        <p class="hint">Click an address to set a breakpoint.</p>
+        <div class="mem-legend"><span class="lg lg-pc">PC</span><span class="lg lg-mar">MAR</span><span class="lg lg-sp">Stack</span><span class="lg lg-bp">Breakpoint</span></div>
+        <div class="mem-list" id="memList" role="list"></div>
+      </section>
+    </aside>
+
+    <footer class="statusbar">
+      <span class="st-state" id="statState">Ready</span>
+      <span>Tick <b id="statTicks">0</b></span>
+      <span>Instructions <b id="statInstr">0</b></span>
+      <span>Ticks per instruction <b id="statCpi">–</b></span>
+      <span class="st-end">Shortcuts: S tick, N instruction, R run, X reset</span>
+    </footer>
+  </div>
+
+  <dialog id="helpDialog">
+    <div class="dialog-head">
+      <h2>Instruction set</h2>
+      <button class="tbtn" id="closeHelp">Close</button>
+    </div>
+    <div class="dialog-body">
+      <h3>Instruction format (16 bits)</h3>
+      <div class="format">
+        <span class="f-op">opcode · 6 bits</span><span class="f-mode">mode · 2 bits</span><span class="f-opd">operand · 8 bits</span>
+      </div>
+      <h3>Addressing modes</h3>
+      <table class="isa">
+        <tr><th>Write</th><th>Mode</th><th>Meaning</th></tr>
+        <tr><td><code>LDA 20</code></td><td>direct</td><td>use the value stored at address 20</td></tr>
+        <tr><td><code>LDA #20</code></td><td>immediate</td><td>use the number 20 itself (−128 … 127)</td></tr>
+        <tr><td><code>LDA @20</code></td><td>indirect</td><td>address 20 holds another address, use the value there</td></tr>
+      </table>
+      <h3>Instructions</h3>
+      <table class="isa" id="isaTable"></table>
+      <h3>Assembler extras</h3>
+      <table class="isa">
+        <tr><td><code>name:</code></td><td>a label, a name for the address of this line</td></tr>
+        <tr><td><code>DAT 5, -2, 'A', "Hi"</code></td><td>put numbers or text into memory</td></tr>
+        <tr><td><code>RES 4</code></td><td>reserve 4 empty words</td></tr>
+        <tr><td><code>ORG 100</code></td><td>place the next lines starting at address 100</td></tr>
+        <tr><td><code>; text</code></td><td>a note, ignored by the assembler</td></tr>
+      </table>
+      <h3>Keyboard</h3>
+      <p><kbd>S</kbd> micro-step · <kbd>N</kbd> step instruction · <kbd>R</kbd> run / pause · <kbd>X</kbd> reset</p>
+    </div>
+  </dialog>
+
+
+  <div class="tour" id="tour" hidden>
+    <div class="tour-shade" id="tourShade"></div>
+    <div class="tour-spot" id="tourSpot" hidden></div>
+    <div class="tour-box" id="tourBox" role="dialog" aria-live="polite">
+      <div class="tour-count" id="tourCount"></div>
+      <h3 id="tourTitle"></h3>
+      <p id="tourText"></p>
+      <div class="tour-actions">
+        <button class="link-btn" id="tourSkip">Close guide</button>
+        <span class="spacer"></span>
+        <button class="tbtn" id="tourBack">Back</button>
+        <button class="tbtn tbtn-run" id="tourNext">Next</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+(function (root, factory) {
+  const isa = factory();
+  if (typeof module === 'object' && module.exports) module.exports = isa;
+  else root.ISA = isa;
+})(typeof self !== 'undefined' ? self : this, function () {
+
+  const MEMORY_SIZE = 256;
+  const MODE = { DIRECT: 0, IMMEDIATE: 1, INDIRECT: 2 };
+  const MODE_NAMES = ['direct', 'immediate', 'indirect'];
+
+  const INSTRUCTIONS = [
+    { code: 0,  name: 'HLT',  kind: 'none',  meaning: 'Stop the CPU' },
+    { code: 1,  name: 'LDA',  kind: 'value', meaning: 'Load a value into the accumulator (ACC)' },
+    { code: 2,  name: 'STA',  kind: 'store', meaning: 'Store the accumulator into memory' },
+    { code: 3,  name: 'ADD',  kind: 'value', meaning: 'ACC = ACC + value' },
+    { code: 4,  name: 'SUB',  kind: 'value', meaning: 'ACC = ACC - value' },
+    { code: 5,  name: 'MUL',  kind: 'value', meaning: 'ACC = ACC x value' },
+    { code: 6,  name: 'DIV',  kind: 'value', meaning: 'ACC = ACC / value (whole number)' },
+    { code: 7,  name: 'AND',  kind: 'value', meaning: 'ACC = ACC AND value (bit by bit)' },
+    { code: 8,  name: 'OR',   kind: 'value', meaning: 'ACC = ACC OR value (bit by bit)' },
+    { code: 9,  name: 'XOR',  kind: 'value', meaning: 'ACC = ACC XOR value (bit by bit)' },
+    { code: 10, name: 'CMP',  kind: 'value', meaning: 'Compare ACC with value (sets flags only)' },
+    { code: 11, name: 'NOT',  kind: 'none',  meaning: 'Flip every bit of ACC' },
+    { code: 12, name: 'SHL',  kind: 'none',  meaning: 'Shift ACC left by 1 bit (x2)' },
+    { code: 13, name: 'SHR',  kind: 'none',  meaning: 'Shift ACC right by 1 bit (/2)' },
+    { code: 14, name: 'INC',  kind: 'none',  meaning: 'ACC = ACC + 1' },
+    { code: 15, name: 'DEC',  kind: 'none',  meaning: 'ACC = ACC - 1' },
+    { code: 16, name: 'CLR',  kind: 'none',  meaning: 'ACC = 0' },
+    { code: 17, name: 'JMP',  kind: 'jump',  meaning: 'Jump to an address' },
+    { code: 18, name: 'JZ',   kind: 'jump',  meaning: 'Jump if the result was zero (Z = 1)' },
+    { code: 19, name: 'JNZ',  kind: 'jump',  meaning: 'Jump if the result was not zero (Z = 0)' },
+    { code: 20, name: 'JN',   kind: 'jump',  meaning: 'Jump if the result was negative (N = 1)' },
+    { code: 21, name: 'JP',   kind: 'jump',  meaning: 'Jump if the result was positive (> 0)' },
+    { code: 22, name: 'JC',   kind: 'jump',  meaning: 'Jump if there was a carry or borrow (C = 1)' },
+    { code: 23, name: 'CALL', kind: 'jump',  meaning: 'Call a subroutine (saves return address on the stack)' },
+    { code: 24, name: 'RET',  kind: 'none',  meaning: 'Return from a subroutine' },
+    { code: 25, name: 'PUSH', kind: 'none',  meaning: 'Push ACC onto the stack' },
+    { code: 26, name: 'POP',  kind: 'none',  meaning: 'Pop the top of the stack into ACC' },
+    { code: 27, name: 'IN',   kind: 'none',  meaning: 'Read a number from the input into ACC' },
+    { code: 28, name: 'OUT',  kind: 'none',  meaning: 'Print ACC as a number' },
+    { code: 29, name: 'OUTC', kind: 'none',  meaning: 'Print ACC as a character' },
+    { code: 30, name: 'NOP',  kind: 'none',  meaning: 'Do nothing' },
+  ];
+
+  const BY_NAME = {};
+  const BY_CODE = {};
+  for (const ins of INSTRUCTIONS) { BY_NAME[ins.name] = ins; BY_CODE[ins.code] = ins; }
+
+  function encode(code, mode, operand) {
+    return ((code & 0x3F) << 10) | ((mode & 0x3) << 8) | (operand & 0xFF);
+  }
+
+  function decode(word) {
+    return { code: (word >> 10) & 0x3F, mode: (word >> 8) & 0x3, operand: word & 0xFF };
+  }
+
+  function disassemble(word, labels) {
+    const { code, mode, operand } = decode(word);
+    const ins = BY_CODE[code];
+    if (!ins) return '???';
+    if (ins.kind === 'none') return ins.name;
+    let text;
+    if (mode === MODE.IMMEDIATE) text = '#' + signed8(operand);
+    else text = (labels && labels[operand]) || String(operand);
+    if (mode === MODE.INDIRECT) text = '@' + text;
+    return ins.name + ' ' + text;
+  }
+
+  function signed8(x) { x &= 0xFF; return x >= 0x80 ? x - 0x100 : x; }
+  function signed16(x) { x &= 0xFFFF; return x >= 0x8000 ? x - 0x10000 : x; }
+  function hex(x, digits) { return (x >>> 0).toString(16).toUpperCase().padStart(digits, '0'); }
+  function bin(x, digits) { return (x >>> 0).toString(2).padStart(digits, '0'); }
+
+  return { MEMORY_SIZE, MODE, MODE_NAMES, INSTRUCTIONS, BY_NAME, BY_CODE,
+           encode, decode, disassemble, signed8, signed16, hex, bin };
+});
+
+</script>
+  <script>
+(function (root, factory) {
+  const ISA = (typeof require === 'function') ? require('./isa.js') : root.ISA;
+  const asm = factory(ISA);
+  if (typeof module === 'object' && module.exports) module.exports = asm;
+  else root.Assembler = asm;
+})(typeof self !== 'undefined' ? self : this, function (ISA) {
+
+  function stripComment(line) {
+    let quote = null;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (quote) { if (ch === quote) quote = null; }
+      else if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === ';') return line.slice(0, i);
+    }
+    return line;
+  }
+
+  function splitList(text) {
+    const parts = [];
+    let current = '', quote = null;
+    for (const ch of text) {
+      if (quote) { current += ch; if (ch === quote) quote = null; }
+      else if (ch === '"' || ch === "'") { quote = ch; current += ch; }
+      else if (ch === ',') { parts.push(current.trim()); current = ''; }
+      else current += ch;
+    }
+    if (current.trim() !== '') parts.push(current.trim());
+    return parts;
+  }
+
+  function evaluate(text, labels) {
+    const t = text.trim();
+    if (t === '') throw new Error('Missing number or label');
+
+    const match = t.match(/^(.+?)([+-])(\d+|0x[0-9a-f]+)$/i);
+    if (match) {
+      const base = evaluate(match[1], labels);
+      const offset = parseNumber(match[3]);
+      return match[2] === '+' ? base + offset : base - offset;
+    }
+    if (/^'.'$/.test(t)) return t.charCodeAt(1);
+    if (/^-?(\d+|0x[0-9a-f]+)$/i.test(t)) return parseNumber(t);
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(t)) {
+      if (labels === null) return 0;
+      if (!(t in labels)) throw new Error('Unknown label "' + t + '"');
+      return labels[t];
+    }
+    throw new Error('Cannot understand "' + t + '"');
+  }
+
+  function parseNumber(t) {
+    const negative = t.startsWith('-');
+    const body = negative ? t.slice(1) : t;
+    const value = /^0x/i.test(body) ? parseInt(body.slice(2), 16) : parseInt(body, 10);
+    return negative ? -value : value;
+  }
+
+  function parseLine(rawLine) {
+    let line = stripComment(rawLine).trim();
+    let label = null;
+    const labelMatch = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*:/);
+    if (labelMatch) { label = labelMatch[1]; line = line.slice(labelMatch[0].length).trim(); }
+    if (line === '') return { label, name: null, operand: '' };
+    const space = line.search(/\s/);
+    const name = (space < 0 ? line : line.slice(0, space)).toUpperCase();
+    const operand = space < 0 ? '' : line.slice(space).trim();
+    return { label, name, operand };
+  }
+
+  function dataValues(operand, labels) {
+    const values = [];
+    for (const part of splitList(operand)) {
+      if (/^".*"$/.test(part)) {
+        for (const ch of part.slice(1, -1)) values.push(ch.charCodeAt(0));
+      } else values.push(evaluate(part, labels));
+    }
+    if (values.length === 0) throw new Error('DAT needs at least one value');
+    return values;
+  }
+
+  function assemble(source) {
+    const lines = source.split(/\r?\n/);
+    const errors = [];
+    const labels = {};
+    const memory = new Array(ISA.MEMORY_SIZE).fill(0);
+    const lineOfAddress = new Array(ISA.MEMORY_SIZE).fill(-1);
+    const isCode = new Array(ISA.MEMORY_SIZE).fill(false);
+    const parsed = lines.map(parseLine);
+
+    let address = 0;
+    parsed.forEach((p, i) => {
+      try {
+        if (p.label) {
+          if (p.label in labels) throw new Error('Label "' + p.label + '" is used twice');
+          if (ISA.BY_NAME[p.label.toUpperCase()]) throw new Error('"' + p.label + '" is an instruction name and cannot be a label');
+          labels[p.label] = address;
+        }
+        if (!p.name) return;
+        if (p.name === 'ORG') address = evaluate(p.operand, {});
+        else if (p.name === 'DAT') address += dataValues(p.operand, null).length;
+        else if (p.name === 'RES') address += evaluate(p.operand, {});
+        else address += 1;
+      } catch (e) { errors.push({ line: i + 1, message: e.message }); }
+    });
+
+    address = 0;
+    parsed.forEach((p, i) => {
+      if (!p.name) return;
+      try {
+        const put = (word, code) => {
+          if (address < 0 || address >= ISA.MEMORY_SIZE) throw new Error('Program does not fit in memory (256 words)');
+          memory[address] = word & 0xFFFF;
+          lineOfAddress[address] = i;
+          isCode[address] = code;
+          address++;
+        };
+
+        if (p.name === 'ORG') { address = evaluate(p.operand, labels); return; }
+        if (p.name === 'DAT') { for (const v of dataValues(p.operand, labels)) put(v, false); return; }
+        if (p.name === 'RES') { const n = evaluate(p.operand, labels); for (let k = 0; k < n; k++) put(0, false); return; }
+
+        const ins = ISA.BY_NAME[p.name];
+        if (!ins) throw new Error('Unknown instruction "' + p.name + '"');
+
+        if (ins.kind === 'none') {
+          if (p.operand) throw new Error(ins.name + ' does not take an operand');
+          put(ISA.encode(ins.code, 0, 0), true);
+          return;
+        }
+
+        if (!p.operand) throw new Error(ins.name + ' needs an operand');
+        let mode = ISA.MODE.DIRECT;
+        let text = p.operand;
+        if (text.startsWith('#')) { mode = ISA.MODE.IMMEDIATE; text = text.slice(1); }
+        else if (text.startsWith('@')) { mode = ISA.MODE.INDIRECT; text = text.slice(1); }
+
+        if (mode === ISA.MODE.IMMEDIATE && ins.kind !== 'value')
+          throw new Error(ins.name + ' cannot use an immediate (#) value');
+        if (mode === ISA.MODE.INDIRECT && ins.kind === 'jump')
+          throw new Error(ins.name + ' cannot use indirect (@) addressing');
+
+        const value = evaluate(text, labels);
+        if (mode === ISA.MODE.IMMEDIATE) {
+          if (value < -128 || value > 127)
+            throw new Error('Immediate value must be between -128 and 127 (use DAT for bigger numbers)');
+        } else if (value < 0 || value > 255) {
+          throw new Error('Address must be between 0 and 255');
+        }
+        put(ISA.encode(ins.code, mode, value), true);
+      } catch (e) { errors.push({ line: i + 1, message: e.message }); }
+    });
+
+    const labelAt = {};
+    for (const [name, addr] of Object.entries(labels)) if (!(addr in labelAt)) labelAt[addr] = name;
+
+    return { ok: errors.length === 0, errors, memory, labels, labelAt, lineOfAddress, isCode };
+  }
+
+  return { assemble };
+});
+
+</script>
+  <script>
+(function (root, factory) {
+  const ISA = (typeof require === 'function') ? require('./isa.js') : root.ISA;
+  const cpu = factory(ISA);
+  if (typeof module === 'object' && module.exports) module.exports = cpu;
+  else root.SimpleCPU = cpu;
+})(typeof self !== 'undefined' ? self : this, function (ISA) {
+
+  const MASK16 = 0xFFFF;
+
+  function alu(operation, a, b) {
+    a &= MASK16; b &= MASK16;
+    const sa = ISA.signed16(a), sb = ISA.signed16(b);
+    let result = 0, carry = 0, overflow = 0, error = null;
+
+    switch (operation) {
+      case 'ADD':
+        result = a + b;
+        carry = result > MASK16 ? 1 : 0;
+        overflow = ((a ^ result) & (b ^ result) & 0x8000) ? 1 : 0;
+        break;
+      case 'SUB':
+      case 'CMP':
+        result = a - b;
+        carry = a < b ? 1 : 0;
+        overflow = ((a ^ b) & (a ^ result) & 0x8000) ? 1 : 0;
+        break;
+      case 'MUL': {
+        const full = sa * sb;
+        result = full;
+        overflow = carry = (full < -32768 || full > 32767) ? 1 : 0;
+        break;
+      }
+      case 'DIV':
+        if (sb === 0) { error = 'Division by zero'; result = a; break; }
+        result = Math.trunc(sa / sb);
+        break;
+      case 'AND': result = a & b; break;
+      case 'OR':  result = a | b; break;
+      case 'XOR': result = a ^ b; break;
+      case 'NOT': result = ~a; break;
+      case 'SHL': carry = (a >> 15) & 1; result = a << 1; break;
+      case 'SHR': carry = a & 1; result = a >> 1; break;
+      case 'INC': return alu('ADD', a, 1);
+      case 'DEC': return alu('SUB', a, 1);
+      default: throw new Error('Unknown ALU operation ' + operation);
+    }
+
+    result &= MASK16;
+    return {
+      result,
+      flags: { Z: result === 0 ? 1 : 0, N: (result >> 15) & 1, C: carry, V: overflow },
+      error,
+    };
+  }
+
+  const ALU_SYMBOL = { ADD: '+', SUB: '−', CMP: '−', MUL: '×', DIV: '÷', AND: 'AND', OR: 'OR', XOR: 'XOR' };
+
+  class CPU {
+    constructor() {
+      this.memory = new Array(ISA.MEMORY_SIZE).fill(0);
+      this.program = null;
+      this.reset();
+    }
+
+    load(words) {
+      this.program = words.slice();
+      this.reset();
+    }
+
+    reset() {
+      if (this.program) this.memory = this.program.slice();
+      this.reg = { PC: 0, IR: 0, MAR: 0, MDR: 0, ACC: 0, SP: 0xFF };
+      this.flags = { Z: 0, N: 0, C: 0, V: 0 };
+      this.queue = [];
+      this.phase = 'fetch';
+      this.halted = false;
+      this.waitingForInput = false;
+      this.error = null;
+      this.ticks = 0;
+      this.instructionsDone = 0;
+      this.currentAddress = 0;
+      this.inputQueue = [];
+      this.output = '';
+      this.trace = [];
+      this.lastMicro = null;
+      this.memoryWrites = [];
+    }
+
+    isBetweenInstructions() { return this.queue.length === 0; }
+
+    microStep() {
+      if (this.halted) return null;
+
+      if (this.queue.length === 0) {
+        this.currentAddress = this.reg.PC;
+        this.queue = this.fetchSteps();
+      }
+
+      const micro = this.queue[0];
+      if (micro.needsInput && this.inputQueue.length === 0) {
+        this.waitingForInput = true;
+        return { waiting: true, micro };
+      }
+      this.waitingForInput = false;
+      this.queue.shift();
+
+      const before = Object.assign({}, this.reg);
+      this.memoryWrites = [];
+      micro.detail = micro.action(this) || '';
+      this.ticks++;
+      this.phase = micro.phase;
+
+      micro.changed = Object.keys(this.reg).filter(r => this.reg[r] !== before[r]);
+      this.lastMicro = micro;
+
+      if (this.queue.length === 0 && micro.phase !== 'fetch' && micro.phase !== 'decode') {
+        this.instructionsDone++;
+        this.trace.push({
+          number: this.instructionsDone,
+          address: this.currentAddress,
+          word: this.reg.IR,
+          text: ISA.disassemble(this.reg.IR),
+          acc: this.reg.ACC,
+          flags: Object.assign({}, this.flags),
+          ticks: this.ticks,
+        });
+      }
+      return micro;
+    }
+
+    stepInstruction() {
+      let micro;
+      do {
+        micro = this.microStep();
+        if (!micro || micro.waiting) return micro;
+      } while (this.queue.length > 0);
+      return micro;
+    }
+
+    run(maxSteps = 100000) {
+      for (let i = 0; i < maxSteps && !this.halted; i++) {
+        const micro = this.microStep();
+        if (micro && micro.waiting) break;
+      }
+      return this;
+    }
+
+    readMemory(address) { return this.memory[address & 0xFF]; }
+    writeMemory(address, value) {
+      this.memory[address & 0xFF] = value & MASK16;
+      this.memoryWrites.push(address & 0xFF);
+    }
+    setZN(value) {
+      this.flags.Z = (value & MASK16) === 0 ? 1 : 0;
+      this.flags.N = (value >> 15) & 1;
+    }
+    stop(message) { this.halted = true; this.error = message; this.queue = []; }
+
+    fetchSteps() {
+      return [
+        micro('fetch', 'MAR ← PC',
+          'Copy the Program Counter into the Memory Address Register, so memory knows which word to send.',
+          ['PC', 'BUS', 'MAR'],
+          c => { c.reg.MAR = c.reg.PC; }),
+        micro('fetch', 'MDR ← M[MAR],  PC ← PC + 1',
+          'Memory sends the instruction to the Memory Data Register. The PC moves on to the next address.',
+          ['ADDR', 'DATA', 'MDR', 'PCINC'],
+          c => { c.reg.MDR = c.readMemory(c.reg.MAR); c.reg.PC = (c.reg.PC + 1) & 0xFF; },
+          { memory: 'read' }),
+        micro('fetch', 'IR ← MDR',
+          'Copy the instruction into the Instruction Register.',
+          ['MDR', 'BUS', 'IR'],
+          c => { c.reg.IR = c.reg.MDR; }),
+        micro('decode', 'Decode IR',
+          'The Control Unit splits IR into opcode, addressing mode and operand, and plans the execute steps.',
+          ['IR_CU'],
+          c => c.decodeInstruction()),
+      ];
+    }
+
+    decodeInstruction() {
+      const { code, mode, operand } = ISA.decode(this.reg.IR);
+      const ins = ISA.BY_CODE[code];
+      if (!ins) { this.stop('Unknown opcode ' + code + ' at address ' + this.currentAddress); return 'Unknown opcode!'; }
+      this.queue = this.executeSteps(ins, mode, operand);
+      const modeText = ins.kind === 'none' ? 'no operand' : ISA.MODE_NAMES[mode] + ' operand ' + operand;
+      return 'Opcode ' + code + ' = ' + ins.name + ', ' + modeText + ' → ' + ins.meaning + '.';
+    }
+
+    executeSteps(ins, mode, operand) {
+      const E = 'execute';
+      const name = ins.name;
+
+      const getOperand = () => {
+        if (mode === ISA.MODE.IMMEDIATE) return [
+          micro(E, 'MDR ← IR[7:0]', 'The value is inside the instruction itself (immediate). Copy it into MDR.',
+            ['IR', 'BUS', 'MDR'], c => { c.reg.MDR = ISA.signed8(operand) & MASK16; }),
+        ];
+        const steps = [
+          micro(E, 'MAR ← IR[7:0]', 'Put the operand address (' + operand + ') into MAR.',
+            ['IR', 'BUS', 'MAR'], c => { c.reg.MAR = operand; }),
+          micro(E, 'MDR ← M[MAR]', 'Read the word at that address from memory into MDR.',
+            ['ADDR', 'DATA', 'MDR'], c => { c.reg.MDR = c.readMemory(c.reg.MAR); }, { memory: 'read' }),
+        ];
+        if (mode === ISA.MODE.INDIRECT) steps.push(
+          micro(E, 'MAR ← MDR', 'Indirect: the word we read is itself an address. Move it into MAR.',
+            ['MDR', 'BUS', 'MAR'], c => { c.reg.MAR = c.reg.MDR & 0xFF; }),
+          micro(E, 'MDR ← M[MAR]', 'Read the real value from that second address.',
+            ['ADDR', 'DATA', 'MDR'], c => { c.reg.MDR = c.readMemory(c.reg.MAR); }, { memory: 'read' }),
+        );
+        return steps;
+      };
+
+      const aluWithMemory = (op) => micro(E,
+        op === 'CMP' ? 'FLAGS ← ACC − MDR' : 'ACC ← ACC ' + ALU_SYMBOL[op] + ' MDR',
+        op === 'CMP' ? 'The ALU subtracts MDR from ACC only to set the flags. ACC is not changed.'
+                     : 'The ALU works out ACC ' + ALU_SYMBOL[op] + ' MDR and puts the answer back in ACC.',
+        ['MDR', 'BUS', 'ALU_B', 'ACC_ALU', 'ALU_ACC', 'ALU_FLAGS'],
+        c => {
+          const out = alu(op, c.reg.ACC, c.reg.MDR);
+          if (out.error) { c.stop(out.error + ' at address ' + c.currentAddress); return out.error + '!'; }
+          c.flags = out.flags;
+          const text = ISA.signed16(c.reg.ACC) + ' ' + ALU_SYMBOL[op] + ' ' + ISA.signed16(c.reg.MDR) + ' = ' + ISA.signed16(out.result);
+          if (op !== 'CMP') c.reg.ACC = out.result;
+          return text;
+        }, { alu: op });
+
+      const aluOnAcc = (op, rtl, explain) => micro(E, rtl, explain,
+        ['ACC_ALU', 'ALU_ACC', 'ALU_FLAGS'],
+        c => {
+          const old = c.reg.ACC;
+          const out = alu(op, old, 0);
+          c.flags = out.flags;
+          c.reg.ACC = out.result;
+          return op + '(' + ISA.signed16(old) + ') = ' + ISA.signed16(out.result);
+        }, { alu: op });
+
+      const jumpIf = (test, conditionText) => [
+        micro(E, 'if ' + conditionText + ': PC ← IR[7:0]',
+          'Check the flags. If ' + conditionText + ', load the target address into PC, otherwise carry on.',
+          ['IR', 'BUS', 'PC'],
+          c => {
+            if (test(c.flags)) { c.reg.PC = operand; return 'Condition true, jump to ' + operand; }
+            return 'Condition false, no jump';
+          }),
+      ];
+
+      switch (name) {
+        case 'HLT':
+          return [micro(E, 'HALT', 'Stop the clock. The program has finished.', [], c => { c.halted = true; })];
+        case 'NOP':
+          return [micro(E, '(nothing)', 'No operation. One clock tick passes.', [], () => {})];
+
+        case 'LDA':
+          return [...getOperand(),
+            micro(E, 'ACC ← MDR', 'Copy the value into the accumulator.', ['MDR', 'BUS', 'ACC'],
+              c => { c.reg.ACC = c.reg.MDR; c.setZN(c.reg.ACC); })];
+
+        case 'STA': {
+          const steps = [micro(E, 'MAR ← IR[7:0]', 'Put the destination address (' + operand + ') into MAR.',
+            ['IR', 'BUS', 'MAR'], c => { c.reg.MAR = operand; })];
+          if (mode === ISA.MODE.INDIRECT) steps.push(
+            micro(E, 'MDR ← M[MAR]', 'Indirect: read the pointer stored at that address.',
+              ['ADDR', 'DATA', 'MDR'], c => { c.reg.MDR = c.readMemory(c.reg.MAR); }, { memory: 'read' }),
+            micro(E, 'MAR ← MDR', 'The pointer becomes the real destination address.',
+              ['MDR', 'BUS', 'MAR'], c => { c.reg.MAR = c.reg.MDR & 0xFF; }));
+          steps.push(
+            micro(E, 'MDR ← ACC', 'Copy the accumulator into MDR, ready to be written.',
+              ['ACC', 'BUS', 'MDR'], c => { c.reg.MDR = c.reg.ACC; }),
+            micro(E, 'M[MAR] ← MDR', 'Memory writes MDR into the address held in MAR.',
+              ['ADDR', 'DATA', 'MDR'], c => { c.writeMemory(c.reg.MAR, c.reg.MDR); }, { memory: 'write' }));
+          return steps;
+        }
+
+        case 'ADD': case 'SUB': case 'MUL': case 'DIV':
+        case 'AND': case 'OR': case 'XOR': case 'CMP':
+          return [...getOperand(), aluWithMemory(name)];
+
+        case 'NOT': return [aluOnAcc('NOT', 'ACC ← NOT ACC', 'The ALU flips every bit of ACC.')];
+        case 'SHL': return [aluOnAcc('SHL', 'ACC ← ACC << 1', 'The ALU shifts ACC one bit to the left (doubles it).')];
+        case 'SHR': return [aluOnAcc('SHR', 'ACC ← ACC >> 1', 'The ALU shifts ACC one bit to the right (halves it).')];
+        case 'INC': return [aluOnAcc('INC', 'ACC ← ACC + 1', 'The ALU adds 1 to ACC.')];
+        case 'DEC': return [aluOnAcc('DEC', 'ACC ← ACC − 1', 'The ALU subtracts 1 from ACC.')];
+        case 'CLR':
+          return [micro(E, 'ACC ← 0', 'Clear the accumulator.', ['ACC'], c => { c.reg.ACC = 0; c.setZN(0); })];
+
+        case 'JMP':
+          return [micro(E, 'PC ← IR[7:0]', 'Load the target address (' + operand + ') into PC, so the next fetch starts there.',
+            ['IR', 'BUS', 'PC'], c => { c.reg.PC = operand; return 'Jump to ' + operand; })];
+        case 'JZ':  return jumpIf(f => f.Z === 1, 'Z = 1');
+        case 'JNZ': return jumpIf(f => f.Z === 0, 'Z = 0');
+        case 'JN':  return jumpIf(f => f.N === 1, 'N = 1');
+        case 'JP':  return jumpIf(f => f.N === 0 && f.Z === 0, 'N = 0 and Z = 0');
+        case 'JC':  return jumpIf(f => f.C === 1, 'C = 1');
+
+        case 'CALL':
+          return [
+            micro(E, 'MAR ← SP', 'Point MAR at the top of the stack.', ['SP', 'BUS', 'MAR'], c => { c.reg.MAR = c.reg.SP; }),
+            micro(E, 'MDR ← PC', 'The return address (PC) goes into MDR.', ['PC', 'BUS', 'MDR'], c => { c.reg.MDR = c.reg.PC; }),
+            micro(E, 'M[MAR] ← MDR,  SP ← SP − 1', 'Save the return address on the stack and move SP down.',
+              ['ADDR', 'DATA', 'MDR', 'SP'], c => { c.writeMemory(c.reg.MAR, c.reg.MDR); c.reg.SP = (c.reg.SP - 1) & 0xFF; },
+              { memory: 'write' }),
+            micro(E, 'PC ← IR[7:0]', 'Jump to the subroutine (' + operand + ').', ['IR', 'BUS', 'PC'], c => { c.reg.PC = operand; }),
+          ];
+        case 'RET':
+          return [
+            micro(E, 'SP ← SP + 1', 'Move SP up to the saved return address.', ['SP'], c => { c.reg.SP = (c.reg.SP + 1) & 0xFF; }),
+            micro(E, 'MAR ← SP', 'Point MAR at it.', ['SP', 'BUS', 'MAR'], c => { c.reg.MAR = c.reg.SP; }),
+            micro(E, 'MDR ← M[MAR]', 'Read the return address from the stack.', ['ADDR', 'DATA', 'MDR'],
+              c => { c.reg.MDR = c.readMemory(c.reg.MAR); }, { memory: 'read' }),
+            micro(E, 'PC ← MDR', 'Go back to where the subroutine was called from.', ['MDR', 'BUS', 'PC'],
+              c => { c.reg.PC = c.reg.MDR & 0xFF; }),
+          ];
+        case 'PUSH':
+          return [
+            micro(E, 'MAR ← SP', 'Point MAR at the top of the stack.', ['SP', 'BUS', 'MAR'], c => { c.reg.MAR = c.reg.SP; }),
+            micro(E, 'MDR ← ACC', 'Copy ACC into MDR.', ['ACC', 'BUS', 'MDR'], c => { c.reg.MDR = c.reg.ACC; }),
+            micro(E, 'M[MAR] ← MDR,  SP ← SP − 1', 'Write it on the stack and move SP down.',
+              ['ADDR', 'DATA', 'MDR', 'SP'], c => { c.writeMemory(c.reg.MAR, c.reg.MDR); c.reg.SP = (c.reg.SP - 1) & 0xFF; },
+              { memory: 'write' }),
+          ];
+        case 'POP':
+          return [
+            micro(E, 'SP ← SP + 1', 'Move SP up to the top value.', ['SP'], c => { c.reg.SP = (c.reg.SP + 1) & 0xFF; }),
+            micro(E, 'MAR ← SP', 'Point MAR at it.', ['SP', 'BUS', 'MAR'], c => { c.reg.MAR = c.reg.SP; }),
+            micro(E, 'MDR ← M[MAR]', 'Read the value from the stack.', ['ADDR', 'DATA', 'MDR'],
+              c => { c.reg.MDR = c.readMemory(c.reg.MAR); }, { memory: 'read' }),
+            micro(E, 'ACC ← MDR', 'Copy it into ACC.', ['MDR', 'BUS', 'ACC'], c => { c.reg.ACC = c.reg.MDR; c.setZN(c.reg.ACC); }),
+          ];
+
+        case 'IN':
+          return [micro(E, 'ACC ← INPUT', 'Take the next number from the input box and put it in ACC.',
+            ['IO', 'BUS', 'ACC'],
+            c => { const v = c.inputQueue.shift(); c.reg.ACC = v & MASK16; c.setZN(c.reg.ACC); return 'Read ' + v; },
+            { needsInput: true })];
+        case 'OUT':
+          return [micro(E, 'OUTPUT ← ACC', 'Send ACC to the output screen as a number.', ['ACC', 'BUS', 'IO'],
+            c => { const v = ISA.signed16(c.reg.ACC); c.output += v + '\n'; return 'Printed ' + v; })];
+        case 'OUTC':
+          return [micro(E, 'OUTPUT ← char(ACC)', 'Send ACC to the output screen as a character.', ['ACC', 'BUS', 'IO'],
+            c => { const ch = String.fromCharCode(c.reg.ACC & 0xFF); c.output += ch; return 'Printed "' + ch + '"'; })];
+      }
+      throw new Error('No execute steps for ' + name);
+    }
+  }
+
+  function micro(phase, rtl, explain, wires, action, extra) {
+    return Object.assign({ phase, rtl, explain, wires, action, memory: null, alu: null, needsInput: false }, extra || {});
+  }
+
+  return { CPU, alu };
+});
+
+</script>
+  <script>
+(function (root, factory) {
+  const programs = factory()
+  if (typeof module === 'object' && module.exports) module.exports = programs
+  else root.SamplePrograms = programs
+})(typeof self !== 'undefined' ? self : this, function () {
+  return [
+    {
+      id: 'add',
+      title: 'Add two numbers',
+      about: 'Loads two numbers from memory, adds them, stores and prints the sum. The best first program to step through.',
+      expect: '12',
+      code:
+`        LDA first
+        ADD second
+        STA sum
+        OUT
+        HLT
+
+first:  DAT 7
+second: DAT 5
+sum:    DAT 0
+`,
+    },
+    {
+      id: 'countdown',
+      title: 'Countdown loop',
+      about: 'A loop that prints 5, 4, 3, 2, 1. Shows how DEC sets the Zero flag and JNZ jumps back.',
+      expect: '5 4 3 2 1',
+      code:
+`        LDA #5
+loop:   OUT
+        DEC
+        JNZ loop
+        HLT
+`,
+    },
+    {
+      id: 'multiply',
+      title: 'Multiply by repeated adding',
+      about: 'Works out 6 x 7 using only ADD and a loop counter, the way a CPU without a multiplier would.',
+      expect: '42',
+      code:
+`loop:   LDA result
+        ADD a
+        STA result
+        LDA count
+        DEC
+        STA count
+        JNZ loop
+        LDA result
+        OUT
+        HLT
+
+a:      DAT 6
+count:  DAT 7
+result: DAT 0
+`,
+    },
+    {
+      id: 'array',
+      title: 'Sum of a list (indirect)',
+      about: 'Adds up a list of numbers with a pointer. ADD @ptr uses indirect addressing: ptr holds the address of the next item.',
+      expect: '25',
+      code:
+`loop:   LDA sum
+        ADD @ptr
+        STA sum
+        LDA ptr
+        INC
+        STA ptr
+        LDA left
+        DEC
+        STA left
+        JNZ loop
+        LDA sum
+        OUT
+        HLT
+
+ptr:    DAT list
+left:   DAT 5
+sum:    DAT 0
+list:   DAT 3, 8, 12, -4, 6
+`,
+    },
+    {
+      id: 'fibonacci',
+      title: 'Fibonacci numbers',
+      about: 'Prints the first 10 Fibonacci numbers: each number is the sum of the two before it.',
+      expect: '0 1 1 2 3 5 8 13 21 34',
+      code:
+`loop:   LDA a
+        OUT
+        ADD b
+        STA next
+        LDA b
+        STA a
+        LDA next
+        STA b
+        LDA left
+        DEC
+        STA left
+        JNZ loop
+        HLT
+
+a:      DAT 0
+b:      DAT 1
+next:   DAT 0
+left:   DAT 10
+`,
+    },
+    {
+      id: 'max',
+      title: 'Bigger of two inputs',
+      about: 'Reads two numbers with IN, compares them with CMP and prints the bigger one. Change the numbers in the Input box.',
+      expect: '30',
+      input: '12, 30',
+      code:
+`        IN
+        STA x
+        IN
+        STA y
+        LDA x
+        CMP y
+        JN ybig
+        LDA x
+        OUT
+        HLT
+ybig:   LDA y
+        OUT
+        HLT
+
+x:      DAT 0
+y:      DAT 0
+`,
+    },
+    {
+      id: 'factorial',
+      title: 'Factorials with a subroutine',
+      about: 'Prints 1! to 6!. The main loop uses CALL and RET, so you can watch the return address go on and off the stack.',
+      expect: '1 2 6 24 120 720',
+      code:
+`        LDA #1
+        STA i
+main:   LDA i
+        CALL fact
+        OUT
+        LDA i
+        INC
+        STA i
+        CMP #7
+        JNZ main
+        HLT
+
+fact:   STA n
+        LDA #1
+        STA f
+floop:  LDA f
+        MUL n
+        STA f
+        LDA n
+        DEC
+        STA n
+        JNZ floop
+        LDA f
+        RET
+
+i:      DAT 0
+n:      DAT 0
+f:      DAT 0
+`,
+    },
+    {
+      id: 'hello',
+      title: 'Print a message',
+      about: 'Walks through a text stored in memory, one character at a time, and prints it with OUTC until it reaches 0.',
+      expect: 'HELLO, CPU!',
+      code:
+`loop:   LDA @ptr
+        JZ done
+        OUTC
+        LDA ptr
+        INC
+        STA ptr
+        JMP loop
+done:   HLT
+
+ptr:    DAT text
+text:   DAT "HELLO, CPU!", 0
+`,
+    },
+  ]
+})
+
+</script>
+  <script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const SVG = 'http://www.w3.org/2000/svg';
+  const REGISTERS = ['PC', 'IR', 'MAR', 'MDR', 'ACC', 'SP'];
+  const BOXES = ['PC', 'IR', 'SP', 'IO', 'MAR', 'MDR', 'ACC'];
+  const REG_INFO = {
+    PC: { bits: 8, name: 'Program Counter' },
+    IR: { bits: 16, name: 'Instruction Register' },
+    MAR: { bits: 8, name: 'Memory Address Register' },
+    MDR: { bits: 16, name: 'Memory Data Register' },
+    ACC: { bits: 16, name: 'Accumulator' },
+    SP: { bits: 8, name: 'Stack Pointer' },
+  };
+  const FLAG_INFO = { Z: 'Zero', N: 'Negative', C: 'Carry', V: 'Overflow' };
+  const SPEEDS = [0.5, 1, 2, 4, 8, 20, 60, Infinity];
+  const SIGNALS = ['LD_PC', 'INC_PC', 'LD_IR', 'LD_MAR', 'LD_MDR', 'LD_ACC', 'LD_SP', 'MEM_RD', 'MEM_WR', 'ALU_EN'];
+
+  function signalsOf(m) {
+    const on = new Set();
+    const loads = [];
+    if (!m || m.phase === 'decode') return { on, loads };
+    for (const part of m.rtl.split(',')) {
+      if (!part.includes('←')) continue;
+      let [left, right] = part.split('←').map(t => t.trim());
+      if (left.includes(':')) left = left.split(':').pop().trim();
+      if (right.includes('M[MAR]')) on.add('MEM_RD');
+      if (left === 'M[MAR]') { on.add('MEM_WR'); loads.push('MEM'); continue; }
+      if (left === 'FLAGS') { on.add('ALU_EN'); loads.push('FLAGS'); continue; }
+      if (left === 'PC' && /PC \+ 1/.test(right)) { on.add('INC_PC'); loads.push('PC+1'); continue; }
+      if (['PC', 'IR', 'MAR', 'MDR', 'ACC', 'SP'].includes(left)) { on.add('LD_' + left); loads.push(left); }
+      if (left === 'OUTPUT') loads.push('OUT');
+    }
+    if (m.alu) on.add('ALU_EN');
+    return { on, loads };
+  }
+
+  const cpu = new SimpleCPU.CPU();
+  const breakpoints = new Set();
+  let program = null;
+  let loaded = false;
+  let running = false;
+  let timer = null;
+  let skipBreakpoint = false;
+  let currentMicros = [];
+  let lastMicro = null;
+  let printedCount = 0;
+  let traceShown = 0;
+  let memCache = [];
+
+  function hex(value, bits) { return ISA.hex(value & ((1 << bits) - 1), bits / 4); }
+  function signedValue(value, bits) { return bits === 16 ? ISA.signed16(value) : value & 0xFF; }
+
+  function setup() {
+    for (const p of SamplePrograms) {
+      const option = document.createElement('option');
+      option.value = p.id;
+      option.textContent = p.title;
+      $('sampleSelect').appendChild(option);
+    }
+    const own = document.createElement('option');
+    own.value = 'custom';
+    own.textContent = 'Write my own program';
+    $('sampleSelect').appendChild(own);
+    $('source').placeholder = 'Type your program here, one instruction per line.\n\nExample:\n        LDA #5\n        ADD #3\n        OUT\n        HLT\n\nThen press Assemble & load.\nThe Instruction set button lists every instruction.';
+    addDiagramTips();
+    buildIsaTable();
+    buildFlagCells();
+    buildSvgMemoryRows();
+    buildMemoryList();
+    buildRegisterTable();
+    bindEvents();
+    applyTheme(localStorage.getItem('cpu-theme') ||
+      (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+
+    const params = new URLSearchParams(location.search);
+    const chosen = SamplePrograms.find(p => p.id === params.get('program')) || SamplePrograms[0];
+    $('sampleSelect').value = chosen.id;
+    loadSample(chosen);
+    const speed = params.get('speed');
+    if (speed !== null) { $('speed').value = speed; updateSpeedLabel(); }
+    const steps = parseInt(params.get('steps') || '0', 10);
+    for (let i = 0; i < steps && !cpu.halted; i++) doMicroStep();
+    if (steps) render();
+  }
+
+  function buildIsaTable() {
+    const kinds = { none: 'no operand', value: 'value: n, #n, @n', store: 'address: n, @n', jump: 'address: n' };
+    let html = '<tr><th>Code</th><th>Name</th><th>Operand</th><th>What it does</th></tr>';
+    for (const ins of ISA.INSTRUCTIONS) {
+      html += '<tr><td>' + ins.code + '</td><td><code>' + ins.name + '</code></td><td class="tag">' + kinds[ins.kind] +
+        '</td><td class="meaning">' + ins.meaning + '</td></tr>';
+    }
+    $('isaTable').innerHTML = html;
+  }
+
+  function buildFlagCells() {
+    const group = $('flagcells');
+    ['Z', 'N', 'C', 'V'].forEach((flag, i) => {
+      const g = document.createElementNS(SVG, 'g');
+      g.setAttribute('class', 'flag-cell');
+      g.id = 'fc-' + flag;
+      const x = 714 + i * 29;
+      g.innerHTML = '<rect x="' + x + '" y="372" width="24" height="40"/>' +
+        '<text x="' + (x + 12) + '" y="388">' + flag + '</text><text class="fv" x="' + (x + 12) + '" y="404">0</text>';
+      group.appendChild(g);
+    });
+    const leds = $('leds');
+    SIGNALS.forEach((name, i) => {
+      const g = document.createElementNS(SVG, 'g');
+      g.setAttribute('class', 'led');
+      g.id = 'led-' + name;
+      const x = 40 + (i % 2) * 100, y = 254 + Math.floor(i / 2) * 15;
+      g.innerHTML = '<circle cx="' + (x + 4) + '" cy="' + (y - 3) + '" r="4"/><text x="' + (x + 13) + '" y="' + y + '">' + name + '</text>';
+      leds.appendChild(g);
+    });
+    $('flagsRow').innerHTML = Object.entries(FLAG_INFO).map(([flag, name]) =>
+      '<span class="flag" id="flag-' + flag + '">' + name + ' <b>' + flag + '=<span>0</span></b></span>').join('');
+  }
+
+  function buildSvgMemoryRows() {
+    const group = $('memrows');
+    for (let i = 0; i < 10; i++) {
+      const y = 50 + i * 26;
+      const g = document.createElementNS(SVG, 'g');
+      g.setAttribute('class', 'mrow');
+      g.innerHTML = '<rect x="736" y="' + y + '" width="194" height="24"/>' +
+        (i ? '<path class="mrow-line" d="M736 ' + (y - 1) + ' H930"/>' : '') +
+        '<text class="ma" x="744" y="' + (y + 16) + '"></text>' +
+        '<text class="mw" x="772" y="' + (y + 16) + '"></text>' +
+        '<text class="md" x="814" y="' + (y + 16) + '"></text>';
+      group.appendChild(g);
+    }
+  }
+
+  function buildMemoryList() {
+    const list = $('memList');
+    for (let a = 0; a < ISA.MEMORY_SIZE; a++) {
+      const row = document.createElement('div');
+      row.className = 'mem-row';
+      row.dataset.addr = a;
+      row.setAttribute('role', 'listitem');
+      row.innerHTML = '<span class="bp"></span><span class="addr">' + ISA.hex(a, 2) + '</span><span class="word"></span><span class="what"></span>';
+      row.title = 'Address ' + a + ' · click to toggle a breakpoint';
+      list.appendChild(row);
+    }
+    list.addEventListener('click', e => {
+      const row = e.target.closest('.mem-row');
+      if (!row) return;
+      const a = +row.dataset.addr;
+      if (breakpoints.has(a)) breakpoints.delete(a); else breakpoints.add(a);
+      row.classList.toggle('break', breakpoints.has(a));
+    });
+  }
+
+  function buildRegisterTable() {
+    $('regTable').innerHTML = REGISTERS.map(r =>
+      '<div class="reg-tile" id="row-' + r + '"><div class="rt-head"><b>' + r + '</b><span>' + REG_INFO[r].name + '</span></div>' +
+      '<div class="rt-vals"><span class="hx"></span><span class="dc"></span></div><div class="bin"></div></div>').join('');
+  }
+
+  function bindEvents() {
+    $('sampleSelect').addEventListener('change', () => loadSample(SamplePrograms.find(p => p.id === $('sampleSelect').value) || CUSTOM));
+    $('sendBtn').addEventListener('click', sendInput);
+    $('assembleBtn').addEventListener('click', assembleAndLoad);
+    $('resetBtn').addEventListener('click', resetMachine);
+    $('microBtn').addEventListener('click', () => { pause(); doMicroStep(); render(); });
+    $('instrBtn').addEventListener('click', () => { pause(); doInstruction(); render(); });
+    $('runBtn').addEventListener('click', () => running ? pause() : play());
+    $('speed').addEventListener('input', updateSpeedLabel);
+    $('themeBtn').addEventListener('click', () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+    $('helpBtn').addEventListener('click', () => $('helpDialog').showModal());
+    $('closeHelp').addEventListener('click', () => $('helpDialog').close());
+    $('helpDialog').addEventListener('click', e => { if (e.target === $('helpDialog')) $('helpDialog').close(); });
+    $('clearOutBtn').addEventListener('click', () => { cpu.output = ''; render(); });
+    $('clearTraceBtn').addEventListener('click', () => { $('traceBody').innerHTML = ''; });
+
+    const source = $('source');
+    source.addEventListener('input', () => {
+      drawEditorDecor([]);
+      setStatus('Edited, not loaded yet', '');
+    });
+    source.addEventListener('scroll', syncEditorScroll);
+    source.addEventListener('keydown', e => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const s = source.selectionStart;
+        source.setRangeText('\t', s, source.selectionEnd, 'end');
+        source.dispatchEvent(new Event('input'));
+      }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); assembleAndLoad(); }
+    });
+
+    $('inputBox').addEventListener('keydown', e => { if (e.key === 'Enter') sendInput(); });
+    $('inputBox').addEventListener('change', () => { if (cpu.ticks === 0) { cpu.inputQueue = parseInput(); render(); } });
+    document.addEventListener('keydown', e => {
+      if (e.target.closest('input, textarea, select, dialog') || e.ctrlKey || e.metaKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 's') $('microBtn').click();
+      else if (key === 'n') $('instrBtn').click();
+      else if (key === 'r') $('runBtn').click();
+      else if (key === 'x') $('resetBtn').click();
+      else return;
+      e.preventDefault();
+    });
+  }
+
+  const CUSTOM = { id: 'custom', title: 'Write my own', code: '', input: '',
+    about: 'Type your own program in the box below, then press Assemble & load. Each line is one instruction, such as LDA #5 or ADD x. A word followed by a colon (like loop:) is a label you can jump to. Open Instruction set at the top to see every instruction.' };
+
+  function sendInput() {
+    cpu.inputQueue = parseInput();
+    if (cpu.waitingForInput && cpu.inputQueue.length) {
+      const wasRunning = $('runBtn').dataset.resume === '1';
+      $('runBtn').dataset.resume = '';
+      doMicroStep();
+      render();
+      if (wasRunning) play();
+    } else {
+      render();
+    }
+  }
+
+  function addDiagramTips() {
+    const tips = {
+      'u-CU': 'Control Unit: reads the instruction in IR and decides which steps to do. The clock gives one tick per step.',
+      'r-PC': 'PC, Program Counter: the address of the next instruction. It goes up by 1 after each fetch, and jumps change it.',
+      'r-IR': 'IR, Instruction Register: holds the instruction that is being decoded and executed.',
+      'r-SP': 'SP, Stack Pointer: points to the top of the stack in memory. CALL, RET, PUSH and POP use it.',
+      'r-IO': 'Input and output: IN takes the next number from the input box, OUT and OUTC print on the output screen.',
+      'r-MAR': 'MAR, Memory Address Register: the address that memory will read from or write to.',
+      'r-MDR': 'MDR, Memory Data Register: the value that came from memory, or is about to be written to memory.',
+      'r-ACC': 'ACC, Accumulator: the main working register. Results of the ALU are stored here.',
+      'u-ALU': 'ALU, Arithmetic Logic Unit: does the maths (add, subtract, multiply...) and logic (AND, OR, NOT...).',
+      'u-FLAGS': 'Flags: Z = result was zero, N = negative, C = carry or borrow, V = overflow. Jump instructions check them.',
+      'u-MEM': 'Memory: 256 places, each holding a 16-bit number. Programs and data are both stored here.',
+      'w-BUS': 'Internal bus: the shared road that carries data between the registers.',
+    };
+    for (const [id, text] of Object.entries(tips)) {
+      const title = document.createElementNS(SVG, 'title');
+      title.textContent = text;
+      $(id).prepend(title);
+    }
+  }
+
+  function describeInputNeed(result) {
+    const count = result.memory.filter((w, a) => result.isCode[a] && ISA.decode(w).code === ISA.BY_NAME.IN.code).length;
+    const el = $('inputNeed');
+    el.classList.toggle('uses', count > 0);
+    el.innerHTML = count > 0
+      ? 'This program reads input. It has ' + count + ' IN instruction' + (count > 1 ? 's' : '') + ', so it will read ' + (count > 1 ? 'numbers' : 'a number') + ' from the box below. Type ' + (count > 1 ? 'them' : 'it') + ' and press Send, or the CPU will stop and ask you.'
+      : 'This program does not read input. Load “Bigger of two inputs” to try it, or use IN in your own program.';
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('cpu-theme', theme);
+  }
+
+  function loadSample(sample) {
+    $('source').value = sample.code;
+    $('inputBox').value = sample.input || '';
+    $('sampleAbout').textContent = sample.about;
+    breakpoints.clear();
+    assembleAndLoad();
+  }
+
+  function parseInput() {
+    return $('inputBox').value.split(/[\s,]+/).filter(Boolean).map(Number).filter(n => Number.isFinite(n)).map(n => Math.trunc(n));
+  }
+
+  function setStatus(text, kind) {
+    const el = $('asmStatus');
+    el.textContent = text;
+    el.className = 'panel-note ' + (kind || '');
+  }
+
+  function assembleAndLoad() {
+    pause();
+    const result = Assembler.assemble($('source').value);
+    const list = $('errors');
+    list.innerHTML = '';
+    for (const err of result.errors) {
+      const li = document.createElement('li');
+      li.innerHTML = '<b>Line ' + err.line + '</b>' + escapeHtml(err.message);
+      li.addEventListener('click', () => goToLine(err.line));
+      list.appendChild(li);
+    }
+    drawEditorDecor(result.errors.map(e => e.line - 1));
+    if (!result.ok) {
+      loaded = false;
+      setStatus(result.errors.length + (result.errors.length === 1 ? ' error' : ' errors'), 'bad');
+      setControlsEnabled(false);
+      return;
+    }
+    program = result;
+    loaded = true;
+    describeInputNeed(result);
+    const used = result.lineOfAddress.filter(l => l >= 0).length;
+    setStatus(used + ' words loaded', 'ok');
+    setControlsEnabled(true);
+    cpu.load(result.memory);
+    for (const a of [...breakpoints]) if (!result.isCode[a]) breakpoints.delete(a);
+    resetMachine();
+  }
+
+  function setControlsEnabled(on) {
+    for (const id of ['resetBtn', 'microBtn', 'instrBtn', 'runBtn']) $(id).disabled = !on;
+  }
+
+  function resetMachine() {
+    pause();
+    cpu.reset();
+    cpu.inputQueue = parseInput();
+    currentMicros = [];
+    lastMicro = null;
+    printedCount = 0;
+    traceShown = 0;
+    memCache = [];
+    $('traceBody').innerHTML = '';
+    render();
+  }
+
+  function doMicroStep() {
+    if (!loaded || cpu.halted) return null;
+    const startingNew = cpu.isBetweenInstructions();
+    const micro = cpu.microStep();
+    if (!micro) return null;
+    if (micro.waiting) {
+      if (running) { $('runBtn').dataset.resume = '1'; pause(); }
+      $('inputBox').focus();
+      return micro;
+    }
+    if (startingNew) currentMicros = [];
+    const loads = signalsOf(micro).loads.filter(r => REG_INFO[r] || r === 'PC+1');
+    if (micro.phase === 'decode') micro.busText = ISA.disassemble(cpu.reg.IR).split(' ')[0];
+    else if (loads.length) { const r = loads[0] === 'PC+1' ? 'PC' : loads[0]; micro.busText = hex(cpu.reg[r], REG_INFO[r].bits); }
+    else if (signalsOf(micro).on.has('MEM_WR')) micro.busText = hex(cpu.reg.MDR, 16);
+    else micro.busText = '';
+    currentMicros.push(micro);
+    lastMicro = micro;
+    if (micro.wires.includes('IO') && micro.wires.indexOf('IO') > 0) printedCount++;
+    return micro;
+  }
+
+  function doInstruction() {
+    let micro;
+    do {
+      micro = doMicroStep();
+      if (!micro || micro.waiting) return micro;
+    } while (!cpu.isBetweenInstructions());
+    return micro;
+  }
+
+  function delay() { return 1000 / SPEEDS[+$('speed').value]; }
+
+  function updateSpeedLabel() {
+    const s = SPEEDS[+$('speed').value];
+    $('speedLabel').textContent = s === Infinity ? 'max' : s + ' Hz';
+  }
+
+  function play() {
+    if (!loaded || cpu.halted) return;
+    running = true;
+    skipBreakpoint = true;
+    $('runBtn').classList.add('running');
+    $('runLabel').textContent = 'Pause';
+    loop();
+  }
+
+  function pause() {
+    running = false;
+    clearTimeout(timer);
+    cancelAnimationFrame(timer);
+    $('runBtn').classList.remove('running');
+    $('runLabel').textContent = 'Run';
+  }
+
+  function atBreakpoint() {
+    if (!cpu.isBetweenInstructions() || !breakpoints.has(cpu.reg.PC)) return false;
+    if (skipBreakpoint) { skipBreakpoint = false; return false; }
+    return true;
+  }
+
+  function loop() {
+    if (!running) return;
+    const fast = SPEEDS[+$('speed').value] === Infinity;
+    const budget = fast ? 4000 : 1;
+    for (let i = 0; i < budget; i++) {
+      if (atBreakpoint()) { pause(); render('Breakpoint at address ' + cpu.reg.PC); return; }
+      skipBreakpoint = false;
+      const micro = doMicroStep();
+      if (!micro || micro.waiting || cpu.halted) break;
+    }
+    render();
+    if (cpu.halted || !running) { pause(); return; }
+    timer = fast ? requestAnimationFrame(loop) : setTimeout(loop, delay());
+  }
+
+  function render(note) {
+    const micro = lastMicro;
+    const phase = micro ? micro.phase : 'fetch';
+    document.documentElement.dataset.phase = phase;
+    renderStage(micro, note);
+    renderDatapath(micro);
+    renderRegisterTable(micro);
+    renderMemoryList();
+    renderTrace();
+    renderEditorLine();
+    renderStats(note);
+    $('output').textContent = cpu.output;
+    $('output').scrollTop = $('output').scrollHeight;
+    $('quickStart').hidden = cpu.ticks > 0;
+    const waiting = cpu.waitingForInput && !cpu.halted;
+    $('waitingNote').hidden = !waiting;
+    document.body.classList.toggle('input-wait', waiting);
+  }
+
+  function renderStage(micro, note) {
+    document.querySelectorAll('.phase').forEach(el => el.classList.toggle('on', !!micro && el.dataset.phase === micro.phase && !cpu.halted));
+    if (cpu.error) {
+      $('rtl').textContent = 'Stopped';
+      $('explain').textContent = cpu.error + '.';
+      $('detail').textContent = '';
+    } else if (cpu.waitingForInput) {
+      $('rtl').textContent = 'Waiting for input';
+      $('explain').textContent = 'The CPU reached an IN instruction and needs a number. Type it in Input and output on the left and press Send.';
+      $('detail').textContent = '';
+    } else if (!micro) {
+      $('rtl').textContent = 'Ready at address 00';
+      $('explain').textContent = 'Press Tick to run the first clock tick. The highlighted path in the datapath shows where data moves on each tick.';
+      $('detail').textContent = '';
+    } else {
+      $('rtl').textContent = micro.rtl;
+      $('explain').textContent = micro.explain;
+      $('detail').textContent = note || (cpu.halted ? 'Program finished: ' + cpu.instructionsDone + ' instructions in ' + cpu.ticks + ' clock ticks.' : micro.detail);
+    }
+    renderTiming();
+  }
+
+  function renderTiming() {
+    const svg = $('timing');
+    const W = Math.max(640, svg.clientWidth || 800);
+    const planned = cpu.isBetweenInstructions() ? [] : cpu.queue.slice();
+    const cols = currentMicros.concat(planned);
+    const n = Math.max(cols.length, 9);
+    const L = 84, cw = (W - L - 8) / n;
+    const rows = { tick: 12, clk: 30, phase: 46, load: 72, rd: 94, wr: 112, alu: 130, bus: 152 };
+    let out = '';
+    const names = [['clk', 'Clock'], ['phase', 'Phase'], ['load', 'Loads'], ['rd', 'MEM_RD'], ['wr', 'MEM_WR'], ['alu', 'ALU_EN'], ['bus', 'Value']];
+    for (const [key, label] of names) out += '<text class="row-name" x="4" y="' + (rows[key] + 4) + '">' + label + '</text>';
+    for (let i = 0; i <= n; i++) out += '<path class="grid" d="M' + (L + i * cw) + ' 18 V164"/>';
+    if (!cols.length) {
+      out += '<text class="empty" x="' + (L + 10) + '" y="96">Each clock tick of the next instruction will appear here as one column.</text>';
+      svg.setAttribute('viewBox', '0 0 ' + W + ' 168');
+      svg.innerHTML = out;
+      return;
+    }
+    const nowIndex = currentMicros.length - 1;
+    if (nowIndex >= 0 && !cpu.halted) out += '<rect class="now-col" x="' + (L + nowIndex * cw) + '" y="18" width="' + cw + '" height="146"/>';
+    let clk = '', runStart = 0;
+    const level = (key, on) => on ? rows[key] - 6 : rows[key] + 6;
+    const waves = { rd: '', wr: '', alu: '' };
+    cols.forEach((m, i) => {
+      const x = L + i * cw, done = i < currentMicros.length, cls = done ? '' : ' planned';
+      out += '<text class="tlabel' + cls + '" x="' + (x + cw / 2) + '" y="' + rows.tick + '">T' + i + '</text>';
+      if (done) clk += 'M' + x + ' ' + (rows.clk + 6) + ' V' + (rows.clk - 6) + ' H' + (x + cw / 2) + ' V' + (rows.clk + 6) + ' H' + (x + cw) + ' ';
+      const next = cols[i + 1];
+      if (!next || next.phase !== m.phase) {
+        const x0 = L + runStart * cw, w = (i - runStart + 1) * cw;
+        const allPlanned = runStart >= currentMicros.length;
+        out += '<rect class="band band-' + m.phase + (allPlanned ? ' planned' : '') + '" x="' + (x0 + 1) + '" y="' + (rows.phase - 8) + '" width="' + (w - 2) + '" height="16"/>';
+        const name = m.phase[0].toUpperCase() + m.phase.slice(1);
+        out += '<text class="band-text' + (allPlanned ? ' planned' : '') + '" x="' + (x0 + 6) + '" y="' + (rows.phase + 4) + '">' + (w > 56 ? name : name[0]) + '</text>';
+        runStart = i + 1;
+      }
+      const s = signalsOf(m);
+      out += '<text class="bus-text' + cls + '" x="' + (x + cw / 2) + '" y="' + (rows.load + 4) + '">' + escapeHtml(s.loads.join(' ') || (m.phase === 'decode' ? 'decode' : '–')) + '</text>';
+      for (const [key, sigName] of [['rd', 'MEM_RD'], ['wr', 'MEM_WR'], ['alu', 'ALU_EN']]) {
+        const on = s.on.has(sigName);
+        const y = level(key, on);
+        const prev = i > 0 ? level(key, signalsOf(cols[i - 1]).on.has(sigName)) : y;
+        waves[key] += (i === 0 ? 'M' + x + ' ' + y : ' V' + y) + ' H' + (x + cw);
+        void prev;
+      }
+      if (done && m.busText) {
+        out += '<path class="bus-box" d="M' + (x + 3) + ' ' + rows.bus + ' l5 -8 H' + (x + cw - 8) + ' l5 8 l-5 8 H' + (x + 8) + ' Z"/>';
+        out += '<text class="bus-text" x="' + (x + cw / 2) + '" y="' + (rows.bus + 4) + '">' + escapeHtml(m.busText) + '</text>';
+      }
+    });
+    out += '<path class="wave" d="' + clk + '"/>';
+    for (const key of ['rd', 'wr', 'alu']) out += '<path class="sig-low" d="' + waves[key] + '"/>';
+    cols.forEach((m, i) => {
+      const s = signalsOf(m), x = L + i * cw, cls = i < currentMicros.length ? '' : ' planned';
+      for (const [key, sigName] of [['rd', 'MEM_RD'], ['wr', 'MEM_WR'], ['alu', 'ALU_EN']]) {
+        if (s.on.has(sigName)) out += '<path class="sig' + cls + '" d="M' + x + ' ' + (rows[key] + 6) + ' V' + (rows[key] - 6) + ' H' + (x + cw) + ' V' + (rows[key] + 6) + '"/>';
+      }
+    });
+    svg.setAttribute('viewBox', '0 0 ' + W + ' 168');
+    svg.innerHTML = out;
+  }
+
+  function renderDatapath(micro) {
+    document.querySelectorAll('#datapath .on').forEach(el => el.classList.remove('on', 'rev'));
+    document.querySelectorAll('#datapath .changed').forEach(el => el.classList.remove('changed'));
+
+    for (const r of REGISTERS) {
+      const bits = REG_INFO[r].bits;
+      $('v-' + r).textContent = hex(cpu.reg[r], bits);
+      $('d-' + r).textContent = r === 'IR' ? '' : signedValue(cpu.reg[r], bits);
+    }
+
+    const showMicro = micro && !cpu.halted;
+    const wires = showMicro ? micro.wires : [];
+    const onBus = wires.includes('BUS');
+    const regsUsed = wires.filter(w => BOXES.includes(w));
+    for (const w of wires) {
+      if (BOXES.includes(w)) {
+        $('r-' + w).classList.add('on');
+        if (onBus) {
+          const stub = $('w-' + w);
+          stub.classList.add('on');
+          if (regsUsed.indexOf(w) > 0) stub.classList.add('rev');
+        }
+      } else if (w === 'PCINC') {
+        $('pcinc').classList.add('on');
+        $('r-PC').classList.add('on');
+      } else if (w === 'IR_CU') {
+        $('w-IR_CU').classList.add('on', 'rev');
+        $('r-IR').classList.add('on');
+        $('u-CU').classList.add('on');
+      } else if (w === 'BUS') {
+        $('w-BUS').classList.add('on');
+      } else {
+        $('w-' + w).classList.add('on');
+      }
+    }
+    if (wires.includes('ADDR')) { $('r-MAR').classList.add('on'); $('u-MEM').classList.add('on'); }
+    if (wires.includes('DATA') && micro.memory === 'read') $('w-DATA').classList.add('rev');
+    if (wires.some(w => w.startsWith('ALU') || w === 'ACC_ALU')) {
+      $('u-ALU').classList.add('on');
+      $('r-ACC').classList.add('on');
+    }
+    if (wires.includes('ALU_FLAGS')) $('u-FLAGS').classList.add('on');
+    if (showMicro) for (const r of micro.changed || []) $('r-' + r).classList.add('changed');
+
+    $('alu-op').textContent = showMicro && micro.alu ? micro.detail : '';
+    $('mem-rw').textContent = showMicro && micro.memory ? micro.memory.toUpperCase() : '';
+
+    const irReady = currentMicros.length >= 3 || cpu.isBetweenInstructions();
+    if (cpu.ticks === 0) {
+      ['cu-ins', 'cu-op', 'cu-mode', 'cu-opd'].forEach(id => { $(id).textContent = '–'; });
+    } else if (!irReady) {
+      $('cu-ins').textContent = 'fetching…';
+      ['cu-op', 'cu-mode', 'cu-opd'].forEach(id => { $(id).textContent = '–'; });
+    } else {
+      const d = ISA.decode(cpu.reg.IR);
+      const ins = ISA.BY_CODE[d.code];
+      $('cu-ins').textContent = clip(ISA.disassemble(cpu.reg.IR, program && program.labelAt), 14);
+      $('cu-op').textContent = d.code + ' (' + ISA.bin(d.code, 6) + ')';
+      $('cu-mode').textContent = ins && ins.kind === 'none' ? '–' : ISA.MODE_NAMES[d.mode];
+      $('cu-opd').textContent = ins && ins.kind === 'none' ? '–' : d.operand;
+    }
+    $('cu-t').textContent = currentMicros.length ? 'T' + (currentMicros.length - 1) + ' ' + (micro ? micro.phase : '') : '–';
+    $('cu-clock').textContent = 'CLK   tick ' + cpu.ticks;
+    const clock = $('clock');
+    clock.classList.remove('tick');
+    if (showMicro) { void clock.getBBox(); clock.classList.add('tick'); }
+
+    const sig = signalsOf(showMicro ? micro : null).on;
+    for (const name of SIGNALS) $('led-' + name).classList.toggle('on', sig.has(name));
+    for (const f of ['Z', 'N', 'C', 'V']) {
+      $('fc-' + f).classList.toggle('set', cpu.flags[f] === 1);
+      $('fc-' + f).querySelector('.fv').textContent = cpu.flags[f];
+      $('flag-' + f).classList.toggle('set', cpu.flags[f] === 1);
+      $('flag-' + f).querySelector('span').textContent = cpu.flags[f];
+    }
+
+    $('io-in').textContent = cpu.inputQueue.length ? cpu.inputQueue[0] + (cpu.inputQueue.length > 1 ? ' (+' + (cpu.inputQueue.length - 1) + ')' : '') : '–';
+    const lines = cpu.output.split('\n').filter(Boolean);
+    const lastOut = lines.length ? lines[lines.length - 1] : '–';
+    $('io-out').textContent = lastOut.length > 9 ? '…' + lastOut.slice(-8) : lastOut;
+    $('io-count').textContent = printedCount;
+
+    const focus = showMicro && micro.memory ? cpu.reg.MAR : (cpu.isBetweenInstructions() ? cpu.reg.PC : cpu.reg.MAR);
+    const start = Math.max(0, Math.min(ISA.MEMORY_SIZE - 10, focus - 4));
+    $('memrows').querySelectorAll('.mrow').forEach((g, i) => {
+      const a = start + i;
+      const t = g.querySelectorAll('text');
+      t[0].textContent = ISA.hex(a, 2);
+      t[1].textContent = ISA.hex(cpu.memory[a], 4);
+      t[2].textContent = clip(describeWord(a, true), 14);
+      g.classList.toggle('cur', a === focus);
+    });
+  }
+
+  function describeWord(a, plain) {
+    const word = cpu.memory[a];
+    const label = program && program.labelAt[a];
+    if (program && program.isCode[a]) {
+      const text = ISA.disassemble(word, program.labelAt);
+      return plain ? clip(text, 15) : (label ? '<i>' + escapeHtml(label) + ':</i> ' : '') + escapeHtml(text);
+    }
+    const value = ISA.signed16(word);
+    const inProgram = program && program.lineOfAddress[a] >= 0;
+    let text = String(value);
+    if (word >= 32 && word < 127 && inProgram) text += " '" + String.fromCharCode(word) + "'";
+    if (plain) return clip((label ? label + ' = ' : '') + text, 15);
+    return (label ? '<i>' + escapeHtml(label) + ':</i> ' : '') + escapeHtml(text);
+  }
+
+  function clip(text, n) { return text.length > n ? text.slice(0, n - 1) + '…' : text; }
+
+  function renderRegisterTable(micro) {
+    const changed = micro && !cpu.halted ? micro.changed || [] : [];
+    for (const r of REGISTERS) {
+      const bits = REG_INFO[r].bits;
+      const row = $('row-' + r);
+      row.querySelector('.hx').textContent = '0x' + hex(cpu.reg[r], bits);
+      row.querySelector('.dc').textContent = r === 'IR' ? ISA.disassemble(cpu.reg.IR, program && program.labelAt) : signedValue(cpu.reg[r], bits);
+      row.querySelector('.bin').textContent = ISA.bin(cpu.reg[r] & ((1 << bits) - 1), bits).replace(/(.{4})(?=.)/g, '$1 ');
+      row.classList.toggle('changed', changed.includes(r));
+    }
+  }
+
+  function renderMemoryList() {
+    const rows = $('memList').children;
+    const written = new Set(cpu.memoryWrites || []);
+    const pc = cpu.isBetweenInstructions() ? cpu.reg.PC : cpu.currentAddress;
+    for (let a = 0; a < ISA.MEMORY_SIZE; a++) {
+      const row = rows[a];
+      const word = cpu.memory[a];
+      if (memCache[a] !== word) {
+        memCache[a] = word;
+        row.querySelector('.word').textContent = ISA.hex(word, 4);
+        row.querySelector('.what').innerHTML = describeWord(a, false);
+        const inProgram = program && program.lineOfAddress[a] >= 0;
+        row.classList.toggle('code', !!(program && program.isCode[a]));
+        row.classList.toggle('data', !!inProgram && !program.isCode[a]);
+        row.classList.toggle('empty', !inProgram && word === 0);
+      }
+      row.classList.toggle('pc', a === pc);
+      row.classList.toggle('mar', a === cpu.reg.MAR && cpu.ticks > 0);
+      row.classList.toggle('sp', a > cpu.reg.SP && cpu.reg.SP < 0xFF);
+      row.classList.toggle('break', breakpoints.has(a));
+      if (written.has(a)) { row.classList.remove('wrote'); void row.offsetWidth; row.classList.add('wrote'); }
+    }
+    if ($('followPc').checked) {
+      const list = $('memList');
+      const row = rows[pc];
+      if (row.offsetTop < list.scrollTop || row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+        list.scrollTop = row.offsetTop - list.clientHeight / 3;
+    }
+  }
+
+  function renderTrace() {
+    const body = $('traceBody');
+    while (traceShown < cpu.trace.length) {
+      const t = cpu.trace[traceShown++];
+      const tr = document.createElement('tr');
+      const flags = ['Z', 'N', 'C', 'V'].filter(f => t.flags[f]).join(' ') || '–';
+      tr.innerHTML = '<td>' + t.number + '</td><td>' + ISA.hex(t.address, 2) + '</td><td>' + escapeHtml(ISA.disassemble(t.word, program && program.labelAt)) + '</td><td>' +
+        ISA.signed16(t.acc) + '</td><td>' + flags + '</td><td>' + t.ticks + '</td>';
+      body.insertBefore(tr, body.firstChild);
+      if (body.children.length > 300) body.lastChild.remove();
+    }
+  }
+
+  function renderStats(note) {
+    $('statTicks').textContent = cpu.ticks;
+    $('statInstr').textContent = cpu.instructionsDone;
+    $('statCpi').textContent = cpu.instructionsDone ? (cpu.ticks / cpu.instructionsDone).toFixed(2) : '–';
+    let state = 'Ready';
+    if (cpu.error) state = 'Error';
+    else if (cpu.halted) state = 'Halted';
+    else if (cpu.waitingForInput) state = 'Waiting';
+    else if (note) state = 'Paused';
+    else if (running) state = 'Running';
+    else if (cpu.ticks) state = 'Paused';
+    $('statState').textContent = state;
+    $('statState').className = 'st-state' + (cpu.halted ? ' halted' : running ? ' running' : '');
+  }
+
+  function drawEditorDecor(errorLines) {
+    const lines = $('source').value.split('\n');
+    const bad = new Set(errorLines);
+    $('gutter').innerHTML = lines.map((_, i) => '<span' + (bad.has(i) ? ' class="err"' : '') + '>' + (i + 1) + '</span>').join('') + '<span>&nbsp;</span>';
+    $('backdrop').innerHTML = lines.map((l, i) => '<span' + (bad.has(i) ? ' class="err"' : '') + ' data-line="' + i + '">' + (escapeHtml(l) || ' ') + '</span>').join('') + '<span> </span>';
+    syncEditorScroll();
+  }
+
+  function renderEditorLine() {
+    const back = $('backdrop');
+    back.querySelectorAll('.now').forEach(el => el.classList.remove('now'));
+    if (!program || cpu.halted && !cpu.error && cpu.ticks === 0) return;
+    const address = cpu.isBetweenInstructions() ? cpu.reg.PC : cpu.currentAddress;
+    const line = program.lineOfAddress[address];
+    if (line >= 0 && back.children[line]) back.children[line].classList.add('now');
+  }
+
+  function syncEditorScroll() {
+    const s = $('source');
+    $('backdrop').scrollTop = s.scrollTop;
+    $('backdrop').scrollLeft = s.scrollLeft;
+    $('gutter').scrollTop = s.scrollTop;
+  }
+
+  function goToLine(line) {
+    const s = $('source');
+    const lines = s.value.split('\n');
+    const start = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0);
+    s.focus();
+    s.setSelectionRange(start, start + lines[line - 1].length);
+    s.scrollTop = Math.max(0, (line - 5) * 21);
+    syncEditorScroll();
+  }
+
+  function escapeHtml(text) {
+    return String(text).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  }
+
+  window.addEventListener('resize', () => renderTiming());
+  setup();
+})();
+
+</script>
+  <script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const STEPS = [
+    { target: null, title: 'Welcome to the CPU Cycle Simulator',
+      text: 'This app shows how a computer\'s processor (CPU) runs a program, one tiny step at a time. Every instruction goes through three phases: Fetch (get it from memory), Decode (understand it) and Execute (do it). This tour takes about one minute.' },
+    { target: '#programPanel', title: 'Choose a program',
+      text: 'Pick a ready-made program from the list at the top, or choose "Write my own program" and type one. Then press Assemble & load to put it into the CPU\'s memory. Start with "Add two numbers".' },
+    { target: '#toolbarRun', title: 'Run it step by step',
+      text: 'Tick runs one clock tick. Instruction runs a whole instruction. Run plays the program by itself, and the slider sets the clock speed. Reset starts again from the beginning.' },
+    { target: '#stagePanel', title: 'Read what is happening',
+      text: 'This line shows the current micro-operation in register transfer notation, what it means in plain words, and which phase of the cycle it belongs to.' },
+    { target: '#schematicPanel', title: 'Watch the CPU',
+      text: 'The inside of the CPU. Moving lines show where data travels on this tick, and the red lights in the control unit are the control signals that are on. Hover any block to learn what it does. Below it, the timing diagram shows every tick of the current instruction.' },
+    { target: '#ioCard', title: 'Yes, you can give input',
+      text: 'Programs that use the IN instruction read numbers from this box. Type numbers separated by commas and press Send. If the box is empty, the CPU stops and asks you. Try the "Bigger of two inputs" program. Results appear in Output.' },
+    { target: '#memoryPanel', title: 'Look inside memory',
+      text: 'All 256 memory words. The highlighted row is the instruction being run. Click a row to add a breakpoint, a red dot where Run will pause.' },
+    { target: '#regPanel', title: 'Registers and history',
+      text: 'Every register in hex, decimal and binary, the status flags, and a list of every instruction the CPU has finished.' },
+    { target: null, title: 'You are ready!',
+      text: 'Press Tick a few times and watch the datapath. Open this guide again with the Guide button, and see every instruction under Instruction set.' },
+  ];
+
+  let index = 0;
+  let focused = null;
+
+  function open() { index = 0; $('tour').hidden = false; show(); }
+
+  function close() {
+    $('tour').hidden = true;
+    focused = null;
+    localStorage.setItem('cpu-tour-seen', '1');
+  }
+
+  function show() {
+    const step = STEPS[index];
+    focused = step.target ? document.querySelector(step.target) : null;
+    $('tourCount').textContent = (index + 1) + ' of ' + STEPS.length;
+    $('tourTitle').textContent = step.title;
+    $('tourText').textContent = step.text;
+    $('tourBack').hidden = index === 0;
+    $('tourNext').textContent = index === STEPS.length - 1 ? 'Start' : 'Next';
+    $('tourShade').classList.toggle('solid', !focused);
+    $('tourSpot').hidden = !focused;
+    const box = $('tourBox');
+    if (!focused) {
+      box.style.left = '50%';
+      box.style.top = '50%';
+      box.style.transform = 'translate(-50%, -50%)';
+      return;
+    }
+    focused.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    requestAnimationFrame(() => place(box));
+  }
+
+  function place(box) {
+    const r = focused.getBoundingClientRect();
+    const spot = $('tourSpot');
+    spot.style.left = r.left + 'px';
+    spot.style.top = Math.max(0, r.top) + 'px';
+    spot.style.width = r.width + 'px';
+    spot.style.height = (Math.min(r.bottom, window.innerHeight) - Math.max(0, r.top)) + 'px';
+    const w = box.offsetWidth, h = box.offsetHeight;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    let top, left;
+    if (r.right + 16 + w < vw) { left = r.right + 16; top = r.top; }
+    else if (r.left - 16 - w > 0) { left = r.left - 16 - w; top = r.top; }
+    else if (r.bottom + 16 + h < vh) { top = r.bottom + 16; left = r.left; }
+    else { top = Math.max(12, r.top - 16 - h); left = r.left; }
+    top = Math.min(Math.max(12, top), vh - h - 12);
+    left = Math.min(Math.max(12, left), vw - w - 12);
+    box.style.transform = 'none';
+    box.style.left = left + 'px';
+    box.style.top = top + 'px';
+  }
+
+  $('tourNext').addEventListener('click', () => { if (index < STEPS.length - 1) { index++; show(); } else close(); });
+  $('tourBack').addEventListener('click', () => { if (index > 0) { index--; show(); } });
+  $('tourSkip').addEventListener('click', close);
+  $('tourBtn').addEventListener('click', open);
+  $('tourLink').addEventListener('click', open);
+  window.addEventListener('resize', () => { if (!$('tour').hidden && focused) place($('tourBox')); });
+  document.addEventListener('keydown', e => {
+    if ($('tour').hidden) return;
+    if (e.key === 'Escape') close();
+    else if (e.key === 'ArrowRight') $('tourNext').click();
+    else if (e.key === 'ArrowLeft') $('tourBack').click();
+    else return;
+    e.stopPropagation();
+  }, true);
+
+  window.CpuTour = { open, close };
+  const params = new URLSearchParams(location.search);
+  if (params.get('tour') === '1' || (!location.search && !localStorage.getItem('cpu-tour-seen'))) open();
+})();
+
+</script>
+</body>
+</html>
